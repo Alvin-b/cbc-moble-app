@@ -78,6 +78,7 @@ import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SchemesScreen
 import com.example.ui.screens.ServicesScreen
 import com.example.ui.screens.TodayScreen
+import com.example.ui.screens.TimetableScreen
 import com.example.ui.theme.ElimuTheme
 
 object ElimuRoutes {
@@ -91,6 +92,7 @@ object ElimuRoutes {
     const val RECORDS = "records"
     const val REPORTS = "reports"
     const val SCHEMES = "schemes"
+    const val TIMETABLE = "timetable"
 
     val topLevelTabs = setOf(TODAY, REGISTER, MARKS, SERVICES, ME)
 }
@@ -156,7 +158,8 @@ fun ElimuApp(
                     ElimuRoutes.OBS,
                     ElimuRoutes.RECORDS,
                     ElimuRoutes.REPORTS,
-                    ElimuRoutes.SCHEMES -> ElimuRoutes.SERVICES
+                    ElimuRoutes.SCHEMES,
+                    ElimuRoutes.TIMETABLE -> ElimuRoutes.SERVICES
                     else -> currentRoute
                 }
 
@@ -526,6 +529,15 @@ private fun ElimuNavHost(
                 onProfileClick = goProfile,
                 onBackToServices = goBackToServices,
                 onSaveComment = viewModel::saveReportComment
+            )
+        }
+
+        composable(ElimuRoutes.TIMETABLE) {
+            TimetableScreen(
+                state = state,
+                onSelectClass = viewModel::selectClass,
+                onProfileClick = goProfile,
+                onBack = goBackToServices
             )
         }
     }

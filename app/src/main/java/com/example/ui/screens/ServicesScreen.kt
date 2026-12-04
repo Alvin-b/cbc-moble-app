@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -70,7 +71,8 @@ fun ServicesScreen(
         ServiceRowItem("obs", "Observations", "Notes on learners", Icons.Outlined.Visibility, AccentObserve),
         ServiceRowItem("records", "Records of work", "Record what you covered", Icons.Outlined.Assignment, AccentRecords),
         ServiceRowItem("reports", "Report cards", "View learners\u2019 report cards", Icons.Outlined.BarChart, AccentReports),
-        ServiceRowItem("schemes", "Schemes of work", "Weekly breakdown", Icons.Outlined.FormatListBulleted, AccentSchemes)
+        ServiceRowItem("schemes", "Schemes of work", "Weekly breakdown", Icons.Outlined.FormatListBulleted, AccentSchemes),
+        ServiceRowItem("timetable", "Timetable", "View your class schedule", Icons.Outlined.Schedule, AccentSchemes)
     )
 
     Box(
