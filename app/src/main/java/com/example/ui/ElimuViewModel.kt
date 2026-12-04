@@ -113,11 +113,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
-            sessionToken = loaded.backendToken
-            if (loaded.backendToken != null && loaded.backendUrl.isNotBlank()) {
-                backend = ElimuBackendClient(loaded.backendUrl, loaded.backendToken)
-                refreshRemoteSchemes()
-            }
+            // Testing stage: do not restore or activate backend credentials.
+            sessionToken = null
+            backend = null
         }
     }
 
@@ -127,7 +125,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val persisted = PersistedAppState(
             user = s.user,
             backendUrl = s.backendUrl,
-            backendToken = sessionToken,
+            backendToken = null,
             selectedClass = s.selectedClass,
             selectedSubjectCode = s.selectedSubjectCode,
             themeMode = s.themeMode,
@@ -161,28 +159,11 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(loginError = "Enter your username and password.") }
             return false
         }
-        val configuredUrl = backendUrl.trim().trimEnd('/')
-        if (configuredUrl.isBlank()) {
-            val formatted = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            _uiState.update { it.copy(user = formatted, loginError = "", backendUrl = "", backendConnected = false) }
-            persistCurrentState()
-            return true
-        }
-        _uiState.update { it.copy(loginError = "Connecting to school workspace…", backendUrl = configuredUrl) }
-        viewModelScope.launch {
-            runCatching {
-                val client = ElimuBackendClient(configuredUrl, null)
-                val session = client.login(trimmed, password)
-                backend = client
-                sessionToken = session.token
-                client.setToken(session.token)
-                _uiState.update { it.copy(user = session.userName.ifBlank { trimmed }, loginError = "", backendUrl = configuredUrl, backendConnected = true) }
-                persistCurrentState()
-                refreshRemoteSchemes()
-            }.onFailure { error ->
-                _uiState.update { it.copy(loginError = error.message ?: "Could not connect to the school workspace.", backendConnected = false) }
-            }
-        }
+        // Testing stage: authentication is intentionally local-only. Backend
+        // credentials and session tokens will be enabled in a later phase.
+        val formatted = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        _uiState.update { it.copy(user = formatted, loginError = "", backendConnected = false) }
+        persistCurrentState()
         return true
     }
 
