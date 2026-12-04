@@ -537,7 +537,8 @@ private fun ElimuNavHost(
                 state = state,
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
-                onBack = goBackToServices
+                onBack = goBackToServices,
+                onUpdateEntry = viewModel::updateTimetableEntry
             )
         }
     }

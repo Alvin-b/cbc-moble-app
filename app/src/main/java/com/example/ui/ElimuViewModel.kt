@@ -16,6 +16,7 @@ import com.example.data.RecordFormState
 import com.example.data.RecordOfWorkEntry
 import com.example.data.SchemeEntry
 import com.example.data.SchemeFormState
+import com.example.data.TimetableEntry
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -53,6 +54,7 @@ data class ElimuUiState(
     val schemes: List<SchemeEntry> = emptyList(),
     val lessonPlans: List<LessonPlanEntry> = emptyList(),
     val records: List<RecordOfWorkEntry> = emptyList(),
+    val timetable: List<TimetableEntry> = emptyList(),
     val reportComments: Map<String, String> = emptyMap(),
     val registerMode: String = "take", // "take" | "view"
     val viewMode: String = "day", // "day" | "week"
@@ -90,6 +92,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     schemes = loaded.schemes,
                     lessonPlans = loaded.lessonPlans,
                     records = loaded.records,
+                    timetable = loaded.timetable,
                     reportComments = loaded.reportComments,
                     schemeForm = SchemeFormState(subj = defaultSubj),
                     planForm = PlanFormState(subj = defaultSubj, date = ElimuUtils.todayIso()),
@@ -117,6 +120,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             schemes = s.schemes,
             lessonPlans = s.lessonPlans,
             records = s.records,
+            timetable = s.timetable,
             reportComments = s.reportComments
         )
         viewModelScope.launch {
@@ -171,6 +175,21 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSubjectCode(code: String) {
         _uiState.update { it.copy(selectedSubjectCode = code) }
+        persistCurrentState()
+    }
+
+    fun updateTimetableEntry(day: String, period: Int, subject: String) {
+        _uiState.update { current ->
+            current.copy(
+                timetable = current.timetable.map { entry ->
+                    if (entry.className == current.selectedClass && entry.day == day && entry.period == period) {
+                        entry.copy(subject = subject.trim())
+                    } else {
+                        entry
+                    }
+                }
+            )
+        }
         persistCurrentState()
     }
 

@@ -79,6 +79,27 @@ object CurriculumData {
         TimetableSlot("2:00", "Mathematics", "Grade 8 Alpha")
     )
 
+    val timetableDays: List<String> = listOf("MON", "TUE", "WED", "THU", "FRI")
+    val timetablePeriods: List<String> = listOf(
+        "8:20 / 9:00", "9:00 / 9:40", "10:00 / 10:40", "10:40 / 11:20",
+        "11:40 / 12:20", "12:20 / 1:00", "2:00 / 2:35", "2:35 / 4:00"
+    )
+
+    fun seedEditableTimetable(): List<TimetableEntry> = classNames.flatMap { className ->
+        timetableDays.flatMap { day ->
+            timetablePeriods.mapIndexed { index, time ->
+                val seed = timetable.getOrNull(index)
+                TimetableEntry(
+                    className = className,
+                    day = day,
+                    period = index + 1,
+                    time = time,
+                    subject = if (day == "MON" && seed?.className == className) seed.subject else ""
+                )
+            }
+        }
+    }
+
     val curriculum: List<CurriculumItem> = listOf(
         CurriculumItem(
             id = 0,

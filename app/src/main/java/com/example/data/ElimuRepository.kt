@@ -24,6 +24,7 @@ data class PersistedAppState(
     val schemes: List<SchemeEntry> = CurriculumData.seedSchemes(),
     val lessonPlans: List<LessonPlanEntry> = emptyList(),
     val records: List<RecordOfWorkEntry> = emptyList(),
+    val timetable: List<TimetableEntry> = CurriculumData.seedEditableTimetable(),
     val reportComments: Map<String, String> = emptyMap()
 )
 
@@ -152,6 +153,20 @@ class ElimuRepository(private val context: Context) {
             )
         }
         root.put("records", recArr)
+
+        val timetableArr = JSONArray()
+        state.timetable.forEach { t ->
+            timetableArr.put(
+                JSONObject().apply {
+                    put("className", t.className)
+                    put("day", t.day)
+                    put("period", t.period)
+                    put("time", t.time)
+                    put("subject", t.subject)
+                }
+            )
+        }
+        root.put("timetable", timetableArr)
 
         val rcmObj = JSONObject()
         state.reportComments.forEach { (k, v) -> rcmObj.put(k, v) }
@@ -315,6 +330,25 @@ class ElimuRepository(private val context: Context) {
             obj.keys().forEach { k -> reportComments[k] = obj.optString(k) }
         }
 
+        val timetable = mutableListOf<TimetableEntry>()
+        if (root.has("timetable")) {
+            val arr = root.getJSONArray("timetable")
+            for (i in 0 until arr.length()) {
+                val t = arr.getJSONObject(i)
+                timetable.add(
+                    TimetableEntry(
+                        className = t.optString("className"),
+                        day = t.optString("day"),
+                        period = t.optInt("period"),
+                        time = t.optString("time"),
+                        subject = t.optString("subject")
+                    )
+                )
+            }
+        } else {
+            timetable.addAll(CurriculumData.seedEditableTimetable())
+        }
+
         return PersistedAppState(
             user = user,
             selectedClass = selectedClass,
@@ -326,6 +360,7 @@ class ElimuRepository(private val context: Context) {
             schemes = schemes,
             lessonPlans = lessonPlans,
             records = records,
+            timetable = timetable,
             reportComments = reportComments
         )
     }

@@ -33,6 +33,14 @@ data class TimetableSlot(
     val className: String
 )
 
+data class TimetableEntry(
+    val className: String,
+    val day: String,
+    val period: Int,
+    val time: String,
+    val subject: String = ""
+)
+
 enum class AttendanceStatus(val code: String, val label: String) {
     PRESENT("p", "Present"),
     ABSENT("a", "Absent")
