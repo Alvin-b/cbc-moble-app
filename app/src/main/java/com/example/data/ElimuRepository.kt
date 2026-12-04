@@ -194,6 +194,7 @@ class ElimuRepository(private val context: Context) {
             )
         }
         root.put("timetable", timetableArr)
+        root.put("timetableVersion", 2)
 
         val rcmObj = JSONObject()
         state.reportComments.forEach { (k, v) -> rcmObj.put(k, v) }
@@ -385,7 +386,8 @@ class ElimuRepository(private val context: Context) {
         }
 
         val timetable = mutableListOf<TimetableEntry>()
-        if (root.has("timetable")) {
+        val timetableVersion = root.optInt("timetableVersion", 1)
+        if (timetableVersion >= 2 && root.has("timetable")) {
             val arr = root.getJSONArray("timetable")
             for (i in 0 until arr.length()) {
                 val t = arr.getJSONObject(i)
@@ -398,6 +400,13 @@ class ElimuRepository(private val context: Context) {
                         subject = t.optString("subject")
                     )
                 )
+            }
+            // Backfill any newly added classes
+            val seeded = CurriculumData.seedEditableTimetable()
+            CurriculumData.classNames.forEach { cls ->
+                if (timetable.none { it.className == cls }) {
+                    timetable.addAll(seeded.filter { it.className == cls })
+                }
             }
         } else {
             timetable.addAll(CurriculumData.seedEditableTimetable())

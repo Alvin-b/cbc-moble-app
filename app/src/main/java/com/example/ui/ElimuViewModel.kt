@@ -201,17 +201,47 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateTimetableEntry(day: String, period: Int, subject: String) {
         _uiState.update { current ->
-            current.copy(
-                timetable = current.timetable.map { entry ->
-                    if (entry.className == current.selectedClass && entry.day == day && entry.period == period) {
+            val cls = current.selectedClass
+            val exists = current.timetable.any { it.className == cls && it.day == day && it.period == period }
+            val updatedList = if (exists) {
+                current.timetable.map { entry ->
+                    if (entry.className == cls && entry.day == day && entry.period == period) {
                         entry.copy(subject = subject.trim())
                     } else {
                         entry
                     }
                 }
+            } else {
+                val colTime = CurriculumData.timetableColumnsFor(cls)
+                    .firstOrNull { it.period == period }?.timeRange.orEmpty()
+                current.timetable + TimetableEntry(
+                    className = cls,
+                    day = day,
+                    period = period,
+                    time = colTime,
+                    subject = subject.trim()
+                )
+            }
+            current.copy(timetable = updatedList)
+        }
+        persistCurrentState()
+    }
+
+    fun notifyTimetableSaved() {
+        persistCurrentState()
+        showToast("Timetable saved for ${_uiState.value.selectedClass}")
+    }
+
+    fun resetTimetableForSelectedClass() {
+        val cls = _uiState.value.selectedClass
+        val freshForClass = CurriculumData.seedEditableTimetable().filter { it.className == cls }
+        _uiState.update { current ->
+            current.copy(
+                timetable = current.timetable.filterNot { it.className == cls } + freshForClass
             )
         }
         persistCurrentState()
+        showToast("Reset $cls timetable to default")
     }
 
     // --- Register ---

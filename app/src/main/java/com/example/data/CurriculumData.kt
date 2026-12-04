@@ -73,28 +73,166 @@ object CurriculumData {
         SubjectInfo("agri", "Agriculture")
     )
 
+    enum class TimetableTier {
+        LOWER,          // PP1, PP2, Grade 1, Grade 2, Grade 3
+        UPPER_PRIMARY,  // Grade 4, Grade 5, Grade 6
+        JUNIOR_SCHOOL   // Grade 7, Grade 8, Grade 9
+    }
+
+    data class TimetableColumnDef(
+        val headerLabel: String,
+        val timeRange: String,
+        val period: Int? = null,
+        val special: String? = null
+    )
+
     val timetable: List<TimetableSlot> = listOf(
-        TimetableSlot("8:00", "Mathematics", "Grade 7 Eta"),
-        TimetableSlot("10:20", "Integrated Science", "Grade 7 Eta"),
+        TimetableSlot("8:20", "Mathematics", "Grade 7 Eta"),
+        TimetableSlot("10:25", "Integrated Science", "Grade 7 Eta"),
         TimetableSlot("2:00", "Mathematics", "Grade 8 Alpha")
     )
 
     val timetableDays: List<String> = listOf("MON", "TUE", "WED", "THU", "FRI")
-    val timetablePeriods: List<String> = listOf(
-        "8:20 / 9:00", "9:00 / 9:40", "10:00 / 10:40", "10:40 / 11:20",
-        "11:40 / 12:20", "12:20 / 1:00", "2:00 / 2:35", "2:35 / 4:00"
+
+    val lowerTimetableColumns: List<TimetableColumnDef> = listOf(
+        TimetableColumnDef("8.20 / 9.00", "8.20 / 9.00", period = 1),
+        TimetableColumnDef("9.00 / 9.40", "9.00 / 9.40", period = 2),
+        TimetableColumnDef("9.40 / 10.00", "9.40 / 10.00", special = "BREAK"),
+        TimetableColumnDef("10.00 / 10.40", "10.00 / 10.40", period = 3),
+        TimetableColumnDef("10.40 / 11.20", "10.40 / 11.20", period = 4),
+        TimetableColumnDef("11.20 / 11.40", "11.20 / 11.40", special = "BREAK"),
+        TimetableColumnDef("11.40 / 12.20", "11.40 / 12.20", period = 5),
+        TimetableColumnDef("12.20 / 1.00", "12.20 / 1.00", period = 6)
+    )
+
+    val upperTimetableColumns: List<TimetableColumnDef> = listOf(
+        TimetableColumnDef("8:20 AM /\n8:55 AM", "8:20 AM / 8:55 AM", period = 1),
+        TimetableColumnDef("8:55 AM /\n9:30 AM", "8:55 AM / 9:30 AM", period = 2),
+        TimetableColumnDef("9:30 AM /\n9:50 AM", "9:30 AM / 9:50 AM", special = "BREAK"),
+        TimetableColumnDef("9:50 AM /\n10:25 AM", "9:50 AM / 10:25 AM", period = 3),
+        TimetableColumnDef("10:25 AM /\n11:00 AM", "10:25 AM / 11:00 AM", period = 4),
+        TimetableColumnDef("11:00 AM /\n11:25 AM", "11:00 AM / 11:25 AM", special = "BREAK"),
+        TimetableColumnDef("11:25 AM /\n12:00 PM", "11:25 AM / 12:00 PM", period = 5),
+        TimetableColumnDef("12:00 PM /\n12:35 PM", "12:00 PM / 12:35 PM", period = 6),
+        TimetableColumnDef("12:35 PM /\n2:00 PM", "12:35 PM / 2:00 PM", special = "LUNCH"),
+        TimetableColumnDef("2:00 PM /\n2:35 PM", "2:00 PM / 2:35 PM", period = 7),
+        TimetableColumnDef("2:35 PM /\n4:00 PM", "2:35 PM / 4:00 PM", period = 8)
+    )
+
+    fun timetableTierFor(className: String): TimetableTier {
+        val grade = ElimuUtils.gradeOf(className)
+        return when {
+            grade.startsWith("PP") -> TimetableTier.LOWER
+            grade in setOf("Grade 1", "Grade 2", "Grade 3") -> TimetableTier.LOWER
+            grade in setOf("Grade 4", "Grade 5", "Grade 6") -> TimetableTier.UPPER_PRIMARY
+            else -> TimetableTier.JUNIOR_SCHOOL
+        }
+    }
+
+    fun timetableColumnsFor(className: String): List<TimetableColumnDef> =
+        if (timetableTierFor(className) == TimetableTier.LOWER) lowerTimetableColumns else upperTimetableColumns
+
+    fun learningAreasFor(className: String): List<String> {
+        val grade = ElimuUtils.gradeOf(className)
+        return when (timetableTierFor(className)) {
+            TimetableTier.LOWER -> if (grade.startsWith("PP")) {
+                listOf(
+                    "LANGUAGE ACTIVITIES",
+                    "MATHEMATICAL ACTIVITIES",
+                    "ENVIRONMENTAL ACTIVITIES",
+                    "PSYCHOMOTOR & CREATIVE",
+                    "RELIGIOUS ACTIVITIES",
+                    "PPI"
+                )
+            } else {
+                listOf(
+                    "LITERACY ACTIVITIES",
+                    "INDIGENOUS LANGUAGE",
+                    "ENGLISH LANGUAGE",
+                    "KISWAHILI LANGUAGE",
+                    "MATHEMATICAL ACTIVITIES",
+                    "ENVIRONMENTAL ACTIVITIES",
+                    "CREATIVE ACTIVITIES",
+                    "RELIGIOUS ACTIVITIES",
+                    "PPI"
+                )
+            }
+            TimetableTier.UPPER_PRIMARY -> listOf(
+                "MATHEMATICS",
+                "ENGLISH",
+                "KISWAHILI",
+                "SCIENCE & TECHNOLOGY",
+                "AGRICULTURE & NUTRITION",
+                "SOCIAL STUDIES",
+                "CREATIVE ARTS",
+                "RELIGIOUS EDUCATION",
+                "PPI"
+            )
+            TimetableTier.JUNIOR_SCHOOL -> listOf(
+                "MATHEMATICS",
+                "ENGLISH",
+                "KISWAHILI",
+                "INTEGRATED SCIENCE",
+                "AGRICULTURE",
+                "SOCIAL STUDIES",
+                "PRE-TECHNICAL STUDIES",
+                "CREATIVE ARTS & SPORTS",
+                "RELIGIOUS EDUCATION",
+                "PPI"
+            )
+        }
+    }
+
+    private val prePrimarySampleSchedule: Map<String, List<String>> = mapOf(
+        "MON" to listOf("MATHEMATICAL ACTIVITIES", "LANGUAGE ACTIVITIES", "ENVIRONMENTAL ACTIVITIES", "CREATIVE ACTIVITIES", "RELIGIOUS ACTIVITIES", "PPI"),
+        "TUE" to listOf("LANGUAGE ACTIVITIES", "MATHEMATICAL ACTIVITIES", "PSYCHOMOTOR & CREATIVE", "ENVIRONMENTAL ACTIVITIES", "RELIGIOUS ACTIVITIES", "LANGUAGE ACTIVITIES"),
+        "WED" to listOf("MATHEMATICAL ACTIVITIES", "ENVIRONMENTAL ACTIVITIES", "LANGUAGE ACTIVITIES", "PSYCHOMOTOR & CREATIVE", "CREATIVE ACTIVITIES", "RELIGIOUS ACTIVITIES"),
+        "THU" to listOf("LANGUAGE ACTIVITIES", "MATHEMATICAL ACTIVITIES", "ENVIRONMENTAL ACTIVITIES", "PSYCHOMOTOR & CREATIVE", "MATHEMATICAL ACTIVITIES", "CREATIVE ACTIVITIES"),
+        "FRI" to listOf("PPI", "MATHEMATICAL ACTIVITIES", "LANGUAGE ACTIVITIES", "ENVIRONMENTAL ACTIVITIES", "PSYCHOMOTOR & CREATIVE", "RELIGIOUS ACTIVITIES")
+    )
+
+    private val lowerPrimarySampleSchedule: Map<String, List<String>> = mapOf(
+        "MON" to listOf("MATHEMATICAL ACTIVITIES", "ENGLISH LANGUAGE", "KISWAHILI LANGUAGE", "ENVIRONMENTAL ACTIVITIES", "LITERACY ACTIVITIES", "CREATIVE ACTIVITIES"),
+        "TUE" to listOf("ENGLISH LANGUAGE", "MATHEMATICAL ACTIVITIES", "LITERACY ACTIVITIES", "INDIGENOUS LANGUAGE", "ENVIRONMENTAL ACTIVITIES", "RELIGIOUS ACTIVITIES"),
+        "WED" to listOf("MATHEMATICAL ACTIVITIES", "KISWAHILI LANGUAGE", "ENGLISH LANGUAGE", "ENVIRONMENTAL ACTIVITIES", "CREATIVE ACTIVITIES", "LITERACY ACTIVITIES"),
+        "THU" to listOf("KISWAHILI LANGUAGE", "MATHEMATICAL ACTIVITIES", "ENGLISH LANGUAGE", "RELIGIOUS ACTIVITIES", "INDIGENOUS LANGUAGE", "ENVIRONMENTAL ACTIVITIES"),
+        "FRI" to listOf("PPI", "MATHEMATICAL ACTIVITIES", "ENGLISH LANGUAGE", "KISWAHILI LANGUAGE", "CREATIVE ACTIVITIES", "LITERACY ACTIVITIES")
+    )
+
+    private val upperPrimarySampleSchedule: Map<String, List<String>> = mapOf(
+        "MON" to listOf("MATHEMATICS", "ENGLISH", "KISWAHILI", "SCIENCE & TECHNOLOGY", "SOCIAL STUDIES", "AGRICULTURE & NUTRITION", "CREATIVE ARTS", "RELIGIOUS EDUCATION"),
+        "TUE" to listOf("ENGLISH", "MATHEMATICS", "SCIENCE & TECHNOLOGY", "KISWAHILI", "AGRICULTURE & NUTRITION", "SOCIAL STUDIES", "RELIGIOUS EDUCATION", "CREATIVE ARTS"),
+        "WED" to listOf("MATHEMATICS", "KISWAHILI", "ENGLISH", "SOCIAL STUDIES", "SCIENCE & TECHNOLOGY", "CREATIVE ARTS", "AGRICULTURE & NUTRITION", "MATHEMATICS"),
+        "THU" to listOf("SCIENCE & TECHNOLOGY", "MATHEMATICS", "ENGLISH", "KISWAHILI", "RELIGIOUS EDUCATION", "SOCIAL STUDIES", "CREATIVE ARTS", "AGRICULTURE & NUTRITION"),
+        "FRI" to listOf("PPI", "MATHEMATICS", "ENGLISH", "KISWAHILI", "SCIENCE & TECHNOLOGY", "AGRICULTURE & NUTRITION", "SOCIAL STUDIES", "CREATIVE ARTS")
+    )
+
+    private val juniorSchoolSampleSchedule: Map<String, List<String>> = mapOf(
+        "MON" to listOf("MATHEMATICS", "ENGLISH", "INTEGRATED SCIENCE", "KISWAHILI", "SOCIAL STUDIES", "AGRICULTURE", "PRE-TECHNICAL STUDIES", "CREATIVE ARTS & SPORTS"),
+        "TUE" to listOf("ENGLISH", "MATHEMATICS", "AGRICULTURE", "INTEGRATED SCIENCE", "KISWAHILI", "RELIGIOUS EDUCATION", "SOCIAL STUDIES", "PRE-TECHNICAL STUDIES"),
+        "WED" to listOf("MATHEMATICS", "INTEGRATED SCIENCE", "ENGLISH", "PRE-TECHNICAL STUDIES", "KISWAHILI", "SOCIAL STUDIES", "CREATIVE ARTS & SPORTS", "AGRICULTURE"),
+        "THU" to listOf("KISWAHILI", "MATHEMATICS", "INTEGRATED SCIENCE", "ENGLISH", "AGRICULTURE", "PRE-TECHNICAL STUDIES", "RELIGIOUS EDUCATION", "SOCIAL STUDIES"),
+        "FRI" to listOf("PPI", "MATHEMATICS", "ENGLISH", "INTEGRATED SCIENCE", "KISWAHILI", "CREATIVE ARTS & SPORTS", "AGRICULTURE", "SOCIAL STUDIES")
     )
 
     fun seedEditableTimetable(): List<TimetableEntry> = classNames.flatMap { className ->
+        val grade = ElimuUtils.gradeOf(className)
+        val tier = timetableTierFor(className)
+        val cols = timetableColumnsFor(className).filter { it.period != null }
+        val schedule = when (tier) {
+            TimetableTier.LOWER -> if (grade.startsWith("PP")) prePrimarySampleSchedule else lowerPrimarySampleSchedule
+            TimetableTier.UPPER_PRIMARY -> upperPrimarySampleSchedule
+            TimetableTier.JUNIOR_SCHOOL -> juniorSchoolSampleSchedule
+        }
         timetableDays.flatMap { day ->
-            timetablePeriods.mapIndexed { index, time ->
-                val seed = timetable.getOrNull(index)
+            val daySubjects = schedule[day].orEmpty()
+            cols.mapIndexed { idx, col ->
                 TimetableEntry(
                     className = className,
                     day = day,
-                    period = index + 1,
-                    time = time,
-                    subject = if (day == "MON" && seed?.className == className) seed.subject else ""
+                    period = col.period!!,
+                    time = col.timeRange,
+                    subject = daySubjects.getOrElse(idx) { "" }
                 )
             }
         }

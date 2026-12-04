@@ -408,6 +408,7 @@ private fun ElimuNavHost(
                 userName = state.user.orEmpty(),
                 selectedClass = state.selectedClass,
                 todayCounts = viewModel.countsFor(),
+                timetable = state.timetable,
                 onSelectClass = viewModel::selectClass,
                 onNavigate = { route -> navigateToRoute(navController, route) },
                 onProfileClick = goProfile
@@ -551,7 +552,9 @@ private fun ElimuNavHost(
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
-                onUpdateEntry = viewModel::updateTimetableEntry
+                onUpdateEntry = viewModel::updateTimetableEntry,
+                onSaveTimetable = viewModel::notifyTimetableSaved,
+                onResetTimetable = viewModel::resetTimetableForSelectedClass
             )
         }
     }

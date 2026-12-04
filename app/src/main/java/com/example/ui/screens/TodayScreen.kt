@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CurriculumData
 import com.example.data.ElimuUtils
+import com.example.data.TimetableEntry
 import com.example.ui.AttendanceCounts
 import com.example.ui.components.ElimuCard
 import com.example.ui.components.ElimuIconBadge
@@ -75,6 +76,7 @@ import com.example.ui.theme.AccentRecords
 import com.example.ui.theme.AccentRegister
 import com.example.ui.theme.AccentSchemes
 import com.example.ui.theme.ElimuTheme
+import java.util.Calendar
 import kotlin.math.roundToInt
 
 private data class QuickActionItem(
@@ -89,6 +91,7 @@ fun TodayScreen(
     userName: String,
     selectedClass: String,
     todayCounts: AttendanceCounts,
+    timetable: List<TimetableEntry>,
     onSelectClass: (String) -> Unit,
     onNavigate: (String) -> Unit,
     onProfileClick: () -> Unit
@@ -279,72 +282,123 @@ fun TodayScreen(
                 if (rowIdx == 0) Spacer(modifier = Modifier.height(6.dp))
             }
 
-            ElimuSectionTitle(title = "Today\u2019s lessons")
+            val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+            val isWeekend = dow == Calendar.SATURDAY || dow == Calendar.SUNDAY
+            val dayCode = when (dow) {
+                Calendar.TUESDAY -> "TUE"
+                Calendar.WEDNESDAY -> "WED"
+                Calendar.THURSDAY -> "THU"
+                Calendar.FRIDAY -> "FRI"
+                else -> "MON"
+            }
+            val periodCols = CurriculumData.timetableColumnsFor(selectedClass).filter { it.period != null }
+            val classDayEntries = timetable.filter { it.className == selectedClass && it.day == dayCode }
+            val todaySlots = periodCols.mapNotNull { col ->
+                val p = col.period ?: return@mapNotNull null
+                val entry = classDayEntries.firstOrNull { it.period == p }
+                val subj = entry?.subject.orEmpty().trim()
+                if (subj.isBlank()) null else Triple(col.timeRange.substringBefore(" /"), subj, "Lesson $p")
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isWeekend) "Monday\u2019s lessons" else "Today\u2019s lessons",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = c.ink
+                )
+                Text(
+                    text = "Full timetable",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.teal,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) { onNavigate("timetable") }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .testTag("today_full_timetable_link")
+                )
+            }
 
             // Vertical Timeline
-            Column(modifier = Modifier.fillMaxWidth()) {
-                CurriculumData.timetable.forEachIndexed { index, slot ->
-                    val isFirst = index == 0
-                    val isLast = index == CurriculumData.timetable.lastIndex
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min)
-                    ) {
-                        // Timeline rail + dot
-                        Box(
+            if (todaySlots.isEmpty()) {
+                ElimuCard(onClick = { onNavigate("timetable") }) {
+                    Text(
+                        text = "No lessons scheduled yet for $selectedClass ($dayCode). Tap to edit timetable.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.mute
+                    )
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    todaySlots.forEachIndexed { index, (startTime, subject, lessonLabel) ->
+                        val isFirst = index == 0
+                        val isLast = index == todaySlots.lastIndex
+                        Row(
                             modifier = Modifier
-                                .width(22.dp)
-                                .fillMaxHeight()
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min)
                         ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val centerX = 6.dp.toPx()
-                                val dotCenterY = 26.dp.toPx()
-                                val topY = if (isFirst) 12.dp.toPx() else 0f
-                                val bottomY = if (isLast) size.height - 12.dp.toPx() else size.height
-                                drawLine(
-                                    color = c.line,
-                                    start = Offset(centerX, topY),
-                                    end = Offset(centerX, bottomY),
-                                    strokeWidth = 2.dp.toPx()
-                                )
-                            }
+                            // Timeline rail + dot
                             Box(
                                 modifier = Modifier
-                                    .padding(top = 20.dp)
-                                    .size(12.dp)
-                                    .clip(CircleShape)
-                                    .background(c.teal)
-                                    .border(3.dp, c.bg, CircleShape)
-                            )
-                        }
-
-                        ElimuCard(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(bottom = 8.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                    .width(22.dp)
+                                    .fillMaxHeight()
                             ) {
-                                Text(
-                                    text = slot.time,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = c.teal,
-                                    modifier = Modifier.width(54.dp)
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val centerX = 6.dp.toPx()
+                                    val topY = if (isFirst) 12.dp.toPx() else 0f
+                                    val bottomY = if (isLast) size.height - 12.dp.toPx() else size.height
+                                    drawLine(
+                                        color = c.line,
+                                        start = Offset(centerX, topY),
+                                        end = Offset(centerX, bottomY),
+                                        strokeWidth = 2.dp.toPx()
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 20.dp)
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(c.teal)
+                                        .border(3.dp, c.bg, CircleShape)
                                 )
-                                Column {
+                            }
+
+                            ElimuCard(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(bottom = 8.dp),
+                                onClick = { onNavigate("timetable") }
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = slot.subject,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = c.ink
+                                        text = startTime,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = c.teal,
+                                        modifier = Modifier.width(70.dp)
                                     )
-                                    Text(
-                                        text = slot.className,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = c.mute
-                                    )
+                                    Column {
+                                        Text(
+                                            text = subject,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = c.ink
+                                        )
+                                        Text(
+                                            text = "$selectedClass \u00B7 $lessonLabel",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = c.mute
+                                        )
+                                    }
                                 }
                             }
                         }
