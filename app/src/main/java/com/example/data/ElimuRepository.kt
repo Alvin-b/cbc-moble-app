@@ -1,0 +1,332 @@
+package com.example.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val Context.elimuDataStore: DataStore<Preferences> by preferencesDataStore(name = "elimutrack_prefs")
+
+data class PersistedAppState(
+    val user: String? = null,
+    val selectedClass: String = "Grade 7 Eta",
+    val selectedSubjectCode: String = CurriculumData.subjects.first().code,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val attendance: Map<String, AttendanceStatus> = CurriculumData.seedAttendance(),
+    val marks: Map<String, Int?> = CurriculumData.seedMarks(),
+    val observations: List<ObservationItem> = emptyList(),
+    val schemes: List<SchemeEntry> = CurriculumData.seedSchemes(),
+    val lessonPlans: List<LessonPlanEntry> = emptyList(),
+    val records: List<RecordOfWorkEntry> = emptyList(),
+    val reportComments: Map<String, String> = emptyMap()
+)
+
+class ElimuRepository(private val context: Context) {
+
+    private object Keys {
+        val STATE_JSON = stringPreferencesKey("elimu_state_v1")
+    }
+
+    suspend fun loadState(): PersistedAppState {
+        val prefs = context.elimuDataStore.data.first()
+        val raw = prefs[Keys.STATE_JSON] ?: return PersistedAppState()
+        return runCatching { decodeState(raw) }.getOrElse { PersistedAppState() }
+    }
+
+    suspend fun saveState(state: PersistedAppState) {
+        val encoded = encodeState(state)
+        context.elimuDataStore.edit { prefs ->
+            prefs[Keys.STATE_JSON] = encoded
+        }
+    }
+
+    private fun encodeState(state: PersistedAppState): String {
+        val root = JSONObject()
+        if (state.user != null) root.put("user", state.user)
+        root.put("selectedClass", state.selectedClass)
+        root.put("selectedSubjectCode", state.selectedSubjectCode)
+        root.put("themeMode", state.themeMode.name)
+
+        val attObj = JSONObject()
+        state.attendance.forEach { (k, v) -> attObj.put(k, v.code) }
+        root.put("attendance", attObj)
+
+        val marksObj = JSONObject()
+        state.marks.forEach { (k, v) ->
+            if (v != null) marksObj.put(k, v) else marksObj.put(k, JSONObject.NULL)
+        }
+        root.put("marks", marksObj)
+
+        val obsArr = JSONArray()
+        state.observations.forEach { o ->
+            obsArr.put(
+                JSONObject().apply {
+                    put("id", o.id)
+                    put("className", o.className)
+                    put("learnerName", o.learnerName)
+                    put("note", o.note)
+                    put("dateDisplay", o.dateDisplay)
+                }
+            )
+        }
+        root.put("observations", obsArr)
+
+        val schArr = JSONArray()
+        state.schemes.forEach { s ->
+            schArr.put(
+                JSONObject().apply {
+                    put("id", s.id)
+                    put("className", s.className)
+                    put("subject", s.subject)
+                    put("week", s.week)
+                    put("weekNum", s.weekNum)
+                    put("lesson", s.lesson)
+                    put("strand", s.strand)
+                    put("subStrand", s.subStrand)
+                    put("outcomes", s.outcomes)
+                    put("experiences", s.experiences)
+                    put("kiq", s.kiq)
+                    put("resources", s.resources)
+                    put("assessment", s.assessment)
+                    if (s.curriculumId != null) put("curriculumId", s.curriculumId)
+                }
+            )
+        }
+        root.put("schemes", schArr)
+
+        val plArr = JSONArray()
+        state.lessonPlans.forEach { p ->
+            plArr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("className", p.className)
+                    put("subject", p.subject)
+                    put("date", p.date)
+                    put("time", p.time)
+                    put("boys", p.boys)
+                    put("girls", p.girls)
+                    put("strand", p.strand)
+                    put("subStrand", p.subStrand)
+                    put("outcomes", p.outcomes)
+                    put("kiq", p.kiq)
+                    put("competencies", p.competencies)
+                    put("values", p.values)
+                    put("pcis", p.pcis)
+                    put("resources", p.resources)
+                    put("organisation", p.organisation)
+                    put("introduction", p.introduction)
+                    put("development", p.development)
+                    put("conclusion", p.conclusion)
+                    put("summary", p.summary)
+                    put("extendedActivities", p.extendedActivities)
+                    put("assessment", p.assessment)
+                    put("reflection", p.reflection)
+                }
+            )
+        }
+        root.put("lessonPlans", plArr)
+
+        val recArr = JSONArray()
+        state.records.forEach { r ->
+            recArr.put(
+                JSONObject().apply {
+                    put("id", r.id)
+                    put("className", r.className)
+                    put("subject", r.subject)
+                    put("week", r.week)
+                    put("weekNum", r.weekNum)
+                    put("date", r.date)
+                    put("lesson", r.lesson)
+                    put("status", r.status)
+                    put("strand", r.strand)
+                    put("work", r.work)
+                    put("reflect", r.reflect)
+                    put("signed", r.signed)
+                }
+            )
+        }
+        root.put("records", recArr)
+
+        val rcmObj = JSONObject()
+        state.reportComments.forEach { (k, v) -> rcmObj.put(k, v) }
+        root.put("reportComments", rcmObj)
+
+        return root.toString()
+    }
+
+    private fun decodeState(raw: String): PersistedAppState {
+        val root = JSONObject(raw)
+        val user = if (root.has("user") && !root.isNull("user")) root.getString("user") else null
+        val selectedClass = root.optString("selectedClass", "Grade 7 Eta")
+            .takeIf { it in CurriculumData.learnersByClass } ?: "Grade 7 Eta"
+        val selectedSubjectCode = root.optString("selectedSubjectCode", "math")
+        val themeMode = runCatching {
+            ThemeMode.valueOf(root.optString("themeMode", ThemeMode.SYSTEM.name))
+        }.getOrDefault(ThemeMode.SYSTEM)
+
+        val att = LinkedHashMap<String, AttendanceStatus>()
+        if (root.has("attendance")) {
+            val attObj = root.getJSONObject("attendance")
+            attObj.keys().forEach { k ->
+                val code = attObj.optString(k)
+                AttendanceStatus.entries.firstOrNull { it.code == code }?.let { att[k] = it }
+            }
+            val seededAtt = CurriculumData.seedAttendance()
+            CurriculumData.classNames.forEach { cls ->
+                val hasAnyForClass = att.keys.any { it.contains("|$cls|") }
+                if (!hasAnyForClass) {
+                    seededAtt.forEach { (k, v) ->
+                        if (k.contains("|$cls|")) att[k] = v
+                    }
+                }
+            }
+        } else {
+            att.putAll(CurriculumData.seedAttendance())
+        }
+
+        val marks = LinkedHashMap<String, Int?>()
+        if (root.has("marks")) {
+            val marksObj = root.getJSONObject("marks")
+            marksObj.keys().forEach { k ->
+                marks[k] = if (marksObj.isNull(k)) null else marksObj.optInt(k)
+            }
+            CurriculumData.seedMarks().forEach { (k, v) ->
+                if (!marks.containsKey(k)) {
+                    marks[k] = v
+                }
+            }
+        } else {
+            marks.putAll(CurriculumData.seedMarks())
+        }
+
+        val observations = mutableListOf<ObservationItem>()
+        if (root.has("observations")) {
+            val arr = root.getJSONArray("observations")
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                observations.add(
+                    ObservationItem(
+                        id = o.optString("id"),
+                        className = o.optString("className"),
+                        learnerName = o.optString("learnerName"),
+                        note = o.optString("note"),
+                        dateDisplay = o.optString("dateDisplay")
+                    )
+                )
+            }
+        }
+
+        val schemes = mutableListOf<SchemeEntry>()
+        if (root.has("schemes")) {
+            val arr = root.getJSONArray("schemes")
+            for (i in 0 until arr.length()) {
+                val s = arr.getJSONObject(i)
+                schemes.add(
+                    SchemeEntry(
+                        id = s.optString("id"),
+                        className = s.optString("className"),
+                        subject = s.optString("subject"),
+                        week = s.optString("week"),
+                        weekNum = s.optInt("weekNum"),
+                        lesson = s.optString("lesson"),
+                        strand = s.optString("strand"),
+                        subStrand = s.optString("subStrand"),
+                        outcomes = s.optString("outcomes"),
+                        experiences = s.optString("experiences"),
+                        kiq = s.optString("kiq"),
+                        resources = s.optString("resources"),
+                        assessment = s.optString("assessment"),
+                        curriculumId = if (s.has("curriculumId") && !s.isNull("curriculumId")) s.optInt("curriculumId") else null
+                    )
+                )
+            }
+        } else {
+            schemes.addAll(CurriculumData.seedSchemes())
+        }
+
+        val lessonPlans = mutableListOf<LessonPlanEntry>()
+        if (root.has("lessonPlans")) {
+            val arr = root.getJSONArray("lessonPlans")
+            for (i in 0 until arr.length()) {
+                val p = arr.getJSONObject(i)
+                lessonPlans.add(
+                    LessonPlanEntry(
+                        id = p.optString("id"),
+                        className = p.optString("className"),
+                        subject = p.optString("subject"),
+                        date = p.optString("date"),
+                        time = p.optString("time"),
+                        boys = p.optString("boys"),
+                        girls = p.optString("girls"),
+                        strand = p.optString("strand"),
+                        subStrand = p.optString("subStrand"),
+                        outcomes = p.optString("outcomes"),
+                        kiq = p.optString("kiq"),
+                        competencies = p.optString("competencies"),
+                        values = p.optString("values"),
+                        pcis = p.optString("pcis"),
+                        resources = p.optString("resources"),
+                        organisation = p.optString("organisation"),
+                        introduction = p.optString("introduction"),
+                        development = p.optString("development"),
+                        conclusion = p.optString("conclusion"),
+                        summary = p.optString("summary"),
+                        extendedActivities = p.optString("extendedActivities"),
+                        assessment = p.optString("assessment"),
+                        reflection = p.optString("reflection")
+                    )
+                )
+            }
+        }
+
+        val records = mutableListOf<RecordOfWorkEntry>()
+        if (root.has("records")) {
+            val arr = root.getJSONArray("records")
+            for (i in 0 until arr.length()) {
+                val r = arr.getJSONObject(i)
+                records.add(
+                    RecordOfWorkEntry(
+                        id = r.optString("id"),
+                        className = r.optString("className"),
+                        subject = r.optString("subject"),
+                        week = r.optString("week"),
+                        weekNum = r.optInt("weekNum"),
+                        date = r.optString("date"),
+                        lesson = r.optString("lesson"),
+                        status = r.optString("status"),
+                        strand = r.optString("strand"),
+                        work = r.optString("work"),
+                        reflect = r.optString("reflect"),
+                        signed = r.optString("signed")
+                    )
+                )
+            }
+        }
+
+        val reportComments = LinkedHashMap<String, String>()
+        if (root.has("reportComments")) {
+            val obj = root.getJSONObject("reportComments")
+            obj.keys().forEach { k -> reportComments[k] = obj.optString(k) }
+        }
+
+        return PersistedAppState(
+            user = user,
+            selectedClass = selectedClass,
+            selectedSubjectCode = selectedSubjectCode,
+            themeMode = themeMode,
+            attendance = att,
+            marks = marks,
+            observations = observations,
+            schemes = schemes,
+            lessonPlans = lessonPlans,
+            records = records,
+            reportComments = reportComments
+        )
+    }
+}

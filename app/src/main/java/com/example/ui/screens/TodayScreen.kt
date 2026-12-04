@@ -1,0 +1,405 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.CurriculumData
+import com.example.data.ElimuUtils
+import com.example.ui.AttendanceCounts
+import com.example.ui.components.ElimuCard
+import com.example.ui.components.ElimuIconBadge
+import com.example.ui.components.ElimuSectionTitle
+import com.example.ui.components.ElimuTopBar
+import com.example.ui.components.HeaderGradientBrush
+import com.example.ui.theme.AccentMarks
+import com.example.ui.theme.AccentObserve
+import com.example.ui.theme.AccentPlans
+import com.example.ui.theme.AccentRecords
+import com.example.ui.theme.AccentRegister
+import com.example.ui.theme.AccentSchemes
+import com.example.ui.theme.ElimuTheme
+import kotlin.math.roundToInt
+
+private data class QuickActionItem(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+    val accent: Color
+)
+
+@Composable
+fun TodayScreen(
+    userName: String,
+    selectedClass: String,
+    todayCounts: AttendanceCounts,
+    onSelectClass: (String) -> Unit,
+    onNavigate: (String) -> Unit,
+    onProfileClick: () -> Unit
+) {
+    val c = ElimuTheme.colors
+    val learnersCount = CurriculumData.learnersByClass[selectedClass]?.size ?: 1
+    val done = todayCounts.present + todayCounts.absent
+    val pct = ((todayCounts.present.toFloat() / learnersCount) * 100f).roundToInt().coerceIn(0, 100)
+
+    val quickActions = listOf(
+        QuickActionItem("register", "Register", Icons.Outlined.Check, AccentRegister),
+        QuickActionItem("marks", "Marks", Icons.Outlined.Edit, AccentMarks),
+        QuickActionItem("plans", "Plan", Icons.Outlined.Description, AccentPlans),
+        QuickActionItem("obs", "Observe", Icons.Outlined.Visibility, AccentObserve),
+        QuickActionItem("records", "Records", Icons.Outlined.Assignment, AccentRecords),
+        QuickActionItem("schemes", "Schemes", Icons.Outlined.FormatListBulleted, AccentSchemes)
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.bg)
+            .verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Header + overlapping register card using dynamic Layout measurement
+        val overlapPx = 48.dp
+        Layout(
+            modifier = Modifier.fillMaxWidth(),
+            content = {
+                // Child 0: Full-bleed gradient header
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp))
+                        .background(HeaderGradientBrush)
+                        .statusBarsPadding()
+                        .padding(top = 14.dp, bottom = 68.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 600.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp)
+                    ) {
+                        ElimuTopBar(
+                            selectedClass = selectedClass,
+                            userName = userName,
+                            onLightHeader = true,
+                            onSelectClass = onSelectClass,
+                            onProfileClick = onProfileClick
+                        )
+                        Text(
+                            text = ElimuUtils.todayDisplay(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Habari, $userName",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Term 3",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.85f)
+                        )
+                    }
+                }
+
+                // Child 1: Overlapping Today's Register card
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 600.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = c.surf,
+                        border = BorderStroke(1.dp, c.line),
+                        shadowElevation = if (c.isDark) 6.dp else 10.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Today\u2019s register",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = c.ink
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (done > 0) {
+                                        "${todayCounts.present} present, ${todayCounts.absent} absent"
+                                    } else {
+                                        "Not taken yet for $selectedClass"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.mute
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Button(
+                                    onClick = { onNavigate("register") },
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = c.teal,
+                                        contentColor = c.tealInk
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+                                    modifier = Modifier.testTag("today_register_button")
+                                ) {
+                                    Text(
+                                        text = if (done > 0) "Review" else "Take register",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            AttendanceRing(percentage = pct)
+                        }
+                    }
+                }
+            }
+        ) { measurables, constraints ->
+            val headerPlaceable = measurables[0].measure(constraints)
+            val cardPlaceable = measurables[1].measure(constraints)
+            val overlap = overlapPx.roundToPx()
+            val cardTop = (headerPlaceable.height - overlap).coerceAtLeast(0)
+            val totalHeight = maxOf(headerPlaceable.height, cardTop + cardPlaceable.height)
+            layout(constraints.maxWidth, totalHeight) {
+                headerPlaceable.placeRelative(0, 0)
+                cardPlaceable.placeRelative(0, cardTop)
+            }
+        }
+
+        // Body content
+        Column(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+        ) {
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // Quick actions 3x2 grid
+            quickActions.chunked(3).forEachIndexed { rowIdx, rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable(role = Role.Button) { onNavigate(item.route) }
+                                .padding(vertical = 6.dp)
+                                .testTag("quick_${item.route}"),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            ElimuIconBadge(
+                                icon = item.icon,
+                                accent = item.accent,
+                                contentDescription = item.label
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = item.label,
+                                fontSize = 12.sp,
+                                color = c.ink,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+                if (rowIdx == 0) Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            ElimuSectionTitle(title = "Today\u2019s lessons")
+
+            // Vertical Timeline
+            Column(modifier = Modifier.fillMaxWidth()) {
+                CurriculumData.timetable.forEachIndexed { index, slot ->
+                    val isFirst = index == 0
+                    val isLast = index == CurriculumData.timetable.lastIndex
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min)
+                    ) {
+                        // Timeline rail + dot
+                        Box(
+                            modifier = Modifier
+                                .width(22.dp)
+                                .fillMaxHeight()
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val centerX = 6.dp.toPx()
+                                val dotCenterY = 26.dp.toPx()
+                                val topY = if (isFirst) 12.dp.toPx() else 0f
+                                val bottomY = if (isLast) size.height - 12.dp.toPx() else size.height
+                                drawLine(
+                                    color = c.line,
+                                    start = Offset(centerX, topY),
+                                    end = Offset(centerX, bottomY),
+                                    strokeWidth = 2.dp.toPx()
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .padding(top = 20.dp)
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(c.teal)
+                                    .border(3.dp, c.bg, CircleShape)
+                            )
+                        }
+
+                        ElimuCard(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(bottom = 8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = slot.time,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = c.teal,
+                                    modifier = Modifier.width(54.dp)
+                                )
+                                Column {
+                                    Text(
+                                        text = slot.subject,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = c.ink
+                                    )
+                                    Text(
+                                        text = slot.className,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.mute
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun AttendanceRing(percentage: Int) {
+    val c = ElimuTheme.colors
+    val animatedSweep by animateFloatAsState(
+        targetValue = (percentage.coerceIn(0, 100) / 100f) * 360f,
+        animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing),
+        label = "att_ring_sweep"
+    )
+
+    Box(
+        modifier = Modifier
+            .size(84.dp)
+            .semantics { contentDescription = "$percentage percent in class" },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val strokePx = 9.dp.toPx()
+            val inset = strokePx / 2f
+            val arcSize = Size(size.width - strokePx, size.height - strokePx)
+            drawArc(
+                color = c.surf2,
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokePx)
+            )
+            drawArc(
+                color = c.teal,
+                startAngle = -90f,
+                sweepAngle = animatedSweep,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = strokePx, cap = StrokeCap.Round)
+            )
+        }
+        Text(
+            text = "$percentage%",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = c.ink
+        )
+    }
+}

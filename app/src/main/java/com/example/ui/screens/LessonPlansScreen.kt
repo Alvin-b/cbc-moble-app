@@ -1,0 +1,366 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.CurriculumData
+import com.example.data.ElimuUtils
+import com.example.data.LessonPlanEntry
+import com.example.data.PlanFormState
+import com.example.ui.ElimuUiState
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.ElimuAccordionCard
+import com.example.ui.components.ElimuDateField
+import com.example.ui.components.ElimuDetailLine
+import com.example.ui.components.ElimuDropdownField
+import com.example.ui.components.ElimuGhostButton
+import com.example.ui.components.ElimuPageHeader
+import com.example.ui.components.ElimuPrimaryButton
+import com.example.ui.components.ElimuSchoolHeaderCard
+import com.example.ui.components.ElimuSectionTitle
+import com.example.ui.components.ElimuTextField
+import com.example.ui.theme.ElimuTheme
+
+@Composable
+fun LessonPlansScreen(
+    state: ElimuUiState,
+    onSelectClass: (String) -> Unit,
+    onProfileClick: () -> Unit,
+    onBack: () -> Unit,
+    onSelectSubject: (String) -> Unit,
+    onUpdateForm: ((PlanFormState) -> PlanFormState) -> Unit,
+    onPickScheme: (String) -> Unit,
+    onPickCurriculum: (String) -> Unit,
+    onAddPlan: () -> Unit,
+    onRecordFromPlan: (LessonPlanEntry) -> Unit,
+    onDeletePlan: (String) -> Unit
+) {
+    val c = ElimuTheme.colors
+    val form = state.planForm
+    val grade = ElimuUtils.gradeOf(state.selectedClass)
+    val subj = form.subj.ifBlank { "Mathematics" }
+    val currRows = CurriculumData.curriculumFor(grade, subj)
+
+    val subjectOptions = CurriculumData.subjects.map { sj ->
+        val hasCurr = CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()
+        DropdownOption(sj.name, sj.name + if (hasCurr) " \u2022 curriculum" else "")
+    }
+
+    val matchingSchemes = state.schemes.filter { it.className == state.selectedClass && it.subject == subj }
+    val schemeOptions = listOf(DropdownOption("", "\u2014 none, start blank \u2014")) +
+        matchingSchemes.map { s -> DropdownOption(s.id, "${s.week} \u00B7 ${s.subStrand.ifBlank { "Untitled" }}") }
+
+    val currOptions = listOf(DropdownOption("", "\u2014 choose from curriculum \u2014")) +
+        currRows.map { r ->
+            val lessonsLabel = r.lessons?.let { " ($it lessons)" }.orEmpty()
+            DropdownOption(r.id.toString(), "${r.subStrandNo} ${r.subStrand} \u00B7 ${r.strand}$lessonsLabel")
+        }
+
+    val savedPlans = state.lessonPlans.filter { it.className == state.selectedClass }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.bg)
+            .imePadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+        ) {
+            ElimuPageHeader(
+                title = "Lesson plans",
+                subtitle = "${state.selectedClass} \u00B7 Term 3",
+                selectedClass = state.selectedClass,
+                userName = state.user.orEmpty(),
+                onSelectClass = onSelectClass,
+                onProfileClick = onProfileClick,
+                backLabel = "Services",
+                onBackClick = onBack
+            )
+
+            ElimuDropdownField(
+                label = "Learning area",
+                selectedValue = subj,
+                options = subjectOptions,
+                onSelect = onSelectSubject,
+                testTag = "plan_subject_dropdown"
+            )
+
+            if (schemeOptions.size > 1) {
+                ElimuDropdownField(
+                    label = "Start from scheme of work",
+                    selectedValue = form.from,
+                    options = schemeOptions,
+                    onSelect = onPickScheme,
+                    testTag = "plan_scheme_dropdown"
+                )
+            } else {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Add weeks to the scheme of work to start plans from it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.mute
+                )
+            }
+
+            if (currRows.isNotEmpty()) {
+                ElimuDropdownField(
+                    label = "Or pick from curriculum",
+                    selectedValue = form.cid,
+                    options = currOptions,
+                    onSelect = onPickCurriculum,
+                    testTag = "plan_curriculum_dropdown"
+                )
+            }
+
+            ElimuSectionTitle(title = "Administrative details")
+
+            ElimuSchoolHeaderCard(
+                title = "Lesson plan",
+                className = state.selectedClass,
+                subject = subj,
+                teacherName = state.user.orEmpty()
+            )
+
+            ElimuDateField(
+                label = "Date",
+                isoDate = form.date.ifBlank { ElimuUtils.todayIso() },
+                onDateSelected = { d -> onUpdateForm { f -> f.copy(date = d) } }
+            )
+
+            ElimuTextField(
+                value = form.time,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(time = v) } },
+                label = "Time",
+                placeholder = "e.g. 8:00 \u2013 8:40"
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ElimuTextField(
+                    value = form.boys,
+                    onValueChange = { v -> onUpdateForm { f -> f.copy(boys = v.filter { ch -> ch.isDigit() }) } },
+                    label = "Boys",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+                ElimuTextField(
+                    value = form.girls,
+                    onValueChange = { v -> onUpdateForm { f -> f.copy(girls = v.filter { ch -> ch.isDigit() }) } },
+                    label = "Girls",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            ElimuSectionTitle(title = "Curriculum")
+
+            ElimuTextField(
+                value = form.strand,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(strand = v) } },
+                label = "Strand"
+            )
+            ElimuTextField(
+                value = form.sub,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(sub = v) } },
+                label = "Sub-strand"
+            )
+            ElimuTextField(
+                value = form.outcomes,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(outcomes = v) } },
+                label = "Specific learning outcomes (by the end of the lesson the learner should be able to)",
+                singleLine = false,
+                minLines = 3
+            )
+            ElimuTextField(
+                value = form.kiq,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(kiq = v) } },
+                label = "Key inquiry question",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.comps,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(comps = v) } },
+                label = "Core competencies",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.values,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(values = v) } },
+                label = "Values",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.pcis,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(pcis = v) } },
+                label = "Pertinent and contemporary issues (PCIs)",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.resources,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(resources = v) } },
+                label = "Learning resources",
+                singleLine = false,
+                minLines = 2
+            )
+
+            ElimuSectionTitle(title = "Lesson delivery")
+
+            ElimuTextField(
+                value = form.org,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(org = v) } },
+                label = "Organisation of learning",
+                placeholder = "Groups, pairs, outdoors, seating",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.intro,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(intro = v) } },
+                label = "Introduction",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.dev,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(dev = v) } },
+                label = "Lesson development (one step per line)",
+                placeholder = "Step 1: ...\nStep 2: ...",
+                singleLine = false,
+                minLines = 3
+            )
+            ElimuTextField(
+                value = form.concl,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(concl = v) } },
+                label = "Conclusion",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.summary,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(summary = v) } },
+                label = "Summary statement",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.ext,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(ext = v) } },
+                label = "Extended activities",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.assess,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(assess = v) } },
+                label = "Assessment",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
+                value = form.reflect,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(reflect = v) } },
+                label = "Reflection (fill after the lesson)",
+                singleLine = false,
+                minLines = 2
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            ElimuPrimaryButton(
+                text = "Save lesson plan",
+                onClick = onAddPlan,
+                modifier = Modifier.fillMaxWidth(),
+                testTag = "save_plan_button"
+            )
+
+            ElimuSectionTitle(title = "Saved plans (${savedPlans.size})")
+
+            if (savedPlans.isEmpty()) {
+                Text(
+                    text = "No lesson plans yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.mute
+                )
+            } else {
+                savedPlans.forEach { p ->
+                    val roll = if (p.boys.isNotBlank() || p.girls.isNotBlank()) {
+                        " \u00B7 Roll: ${p.boys.toIntOrNull() ?: 0} boys, ${p.girls.toIntOrNull() ?: 0} girls"
+                    } else ""
+                    val timeBit = if (p.time.isNotBlank()) " \u00B7 ${p.time}" else ""
+
+                    ElimuAccordionCard(
+                        title = "${p.subStrand.ifBlank { "Untitled lesson" }} \u00B7 ${p.subject}",
+                        subtitle = "${p.date}$timeBit$roll",
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    ) {
+                        ElimuDetailLine("Strand", p.strand)
+                        ElimuDetailLine("Specific learning outcomes", p.outcomes)
+                        ElimuDetailLine("Key inquiry question", p.kiq)
+                        ElimuDetailLine("Core competencies", p.competencies)
+                        ElimuDetailLine("Values", p.values)
+                        ElimuDetailLine("PCIs", p.pcis)
+                        ElimuDetailLine("Learning resources", p.resources)
+                        ElimuDetailLine("Organisation of learning", p.organisation)
+                        ElimuDetailLine("Introduction", p.introduction)
+                        ElimuDetailLine("Lesson development", p.development)
+                        ElimuDetailLine("Conclusion", p.conclusion)
+                        ElimuDetailLine("Summary statement", p.summary)
+                        ElimuDetailLine("Extended activities", p.extendedActivities)
+                        ElimuDetailLine("Assessment", p.assessment)
+                        ElimuDetailLine("Reflection", p.reflection)
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            ElimuGhostButton(
+                                text = "Record this lesson",
+                                onClick = { onRecordFromPlan(p) }
+                            )
+                            ElimuGhostButton(
+                                text = "Remove",
+                                onClick = { onDeletePlan(p.id) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+        }
+    }
+}

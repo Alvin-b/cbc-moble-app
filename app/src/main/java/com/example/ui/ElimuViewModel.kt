@@ -1,0 +1,637 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AttendanceStatus
+import com.example.data.CurriculumData
+import com.example.data.CurriculumItem
+import com.example.data.ElimuRepository
+import com.example.data.ElimuUtils
+import com.example.data.LessonPlanEntry
+import com.example.data.ObservationItem
+import com.example.data.PersistedAppState
+import com.example.data.PlanFormState
+import com.example.data.RecordFormState
+import com.example.data.RecordOfWorkEntry
+import com.example.data.SchemeEntry
+import com.example.data.SchemeFormState
+import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+data class AttendanceCounts(
+    val present: Int,
+    val absent: Int,
+    val unmarked: Int
+)
+
+data class ReportCardSummary(
+    val subjectRows: List<Pair<String, Int?>>,
+    val average: Int?,
+    val overallLevel: String,
+    val presentDays: Int,
+    val recordedDays: Int,
+    val attendancePercent: Int
+)
+
+data class ElimuUiState(
+    val isLoaded: Boolean = false,
+    val user: String? = null,
+    val selectedClass: String = "Grade 7 Eta",
+    val selectedSubjectCode: String = CurriculumData.subjects.first().code,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val attendance: Map<String, AttendanceStatus> = emptyMap(),
+    val marks: Map<String, Int?> = emptyMap(),
+    val observations: List<ObservationItem> = emptyList(),
+    val schemes: List<SchemeEntry> = emptyList(),
+    val lessonPlans: List<LessonPlanEntry> = emptyList(),
+    val records: List<RecordOfWorkEntry> = emptyList(),
+    val reportComments: Map<String, String> = emptyMap(),
+    val registerMode: String = "take", // "take" | "view"
+    val viewMode: String = "day", // "day" | "week"
+    val viewDateIso: String = ElimuUtils.todayIso(),
+    val viewWeekIso: String = ElimuUtils.isoDate(ElimuUtils.mondayOf(java.util.Calendar.getInstance()).time),
+    val schemeForm: SchemeFormState = SchemeFormState(),
+    val planForm: PlanFormState = PlanFormState(date = ElimuUtils.todayIso()),
+    val recordForm: RecordFormState = RecordFormState(date = ElimuUtils.todayIso(), status = "Taught"),
+    val loginError: String = "",
+    val toastMessage: String? = null
+)
+
+class ElimuViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = ElimuRepository(application.applicationContext)
+
+    private val _uiState = MutableStateFlow(ElimuUiState())
+    val uiState: StateFlow<ElimuUiState> = _uiState.asStateFlow()
+
+    private var toastJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val loaded = repository.loadState()
+            val defaultSubj = defaultCurriculumSubject(loaded.selectedClass)
+            _uiState.update {
+                it.copy(
+                    isLoaded = true,
+                    user = loaded.user,
+                    selectedClass = loaded.selectedClass,
+                    selectedSubjectCode = loaded.selectedSubjectCode,
+                    themeMode = loaded.themeMode,
+                    attendance = loaded.attendance,
+                    marks = loaded.marks,
+                    observations = loaded.observations,
+                    schemes = loaded.schemes,
+                    lessonPlans = loaded.lessonPlans,
+                    records = loaded.records,
+                    reportComments = loaded.reportComments,
+                    schemeForm = SchemeFormState(subj = defaultSubj),
+                    planForm = PlanFormState(subj = defaultSubj, date = ElimuUtils.todayIso()),
+                    recordForm = RecordFormState(
+                        subj = defaultSubj,
+                        date = ElimuUtils.todayIso(),
+                        status = "Taught"
+                    )
+                )
+            }
+        }
+    }
+
+    private fun persistCurrentState() {
+        val s = _uiState.value
+        if (!s.isLoaded) return
+        val persisted = PersistedAppState(
+            user = s.user,
+            selectedClass = s.selectedClass,
+            selectedSubjectCode = s.selectedSubjectCode,
+            themeMode = s.themeMode,
+            attendance = s.attendance,
+            marks = s.marks,
+            observations = s.observations,
+            schemes = s.schemes,
+            lessonPlans = s.lessonPlans,
+            records = s.records,
+            reportComments = s.reportComments
+        )
+        viewModelScope.launch {
+            repository.saveState(persisted)
+        }
+    }
+
+    fun showToast(message: String) {
+        toastJob?.cancel()
+        _uiState.update { it.copy(toastMessage = message) }
+        toastJob = viewModelScope.launch {
+            delay(1800)
+            _uiState.update { it.copy(toastMessage = null) }
+        }
+    }
+
+    fun login(username: String, password: String): Boolean {
+        val trimmed = username.trim()
+        if (trimmed.isEmpty() || password.isEmpty()) {
+            _uiState.update { it.copy(loginError = "Enter your username and password.") }
+            return false
+        }
+        val formatted = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        _uiState.update { it.copy(user = formatted, loginError = "") }
+        persistCurrentState()
+        return true
+    }
+
+    fun logout() {
+        _uiState.update { it.copy(user = null, loginError = "") }
+        persistCurrentState()
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        _uiState.update { it.copy(themeMode = mode) }
+        persistCurrentState()
+    }
+
+    fun selectClass(className: String) {
+        if (className !in CurriculumData.learnersByClass) return
+        val defaultSubj = defaultCurriculumSubject(className)
+        _uiState.update {
+            it.copy(
+                selectedClass = className,
+                schemeForm = SchemeFormState(subj = defaultSubj),
+                planForm = PlanFormState(subj = defaultSubj, date = ElimuUtils.todayIso()),
+                recordForm = RecordFormState(subj = defaultSubj, date = ElimuUtils.todayIso(), status = "Taught")
+            )
+        }
+        persistCurrentState()
+    }
+
+    fun selectSubjectCode(code: String) {
+        _uiState.update { it.copy(selectedSubjectCode = code) }
+        persistCurrentState()
+    }
+
+    // --- Register ---
+    fun setRegisterMode(mode: String) {
+        _uiState.update { it.copy(registerMode = mode) }
+    }
+
+    fun setViewMode(mode: String) {
+        _uiState.update { it.copy(viewMode = mode) }
+    }
+
+    fun setViewDateIso(dateIso: String) {
+        _uiState.update { it.copy(viewDateIso = dateIso.ifBlank { ElimuUtils.todayIso() }) }
+    }
+
+    fun setViewWeekIso(weekIso: String) {
+        _uiState.update { it.copy(viewWeekIso = weekIso) }
+    }
+
+    fun markAttendance(learnerIndex: Int, status: AttendanceStatus) {
+        val today = ElimuUtils.todayIso()
+        val cls = _uiState.value.selectedClass
+        val updated = _uiState.value.attendance.toMutableMap()
+        updated[ElimuUtils.attKey(today, cls, learnerIndex)] = status
+        _uiState.update { it.copy(attendance = updated) }
+        persistCurrentState()
+        if (countsFor(today, cls, updated).unmarked == 0) {
+            showToast("All learners marked. Tap Save and view.")
+        }
+    }
+
+    fun markAllPresent() {
+        val today = ElimuUtils.todayIso()
+        val cls = _uiState.value.selectedClass
+        val learners = CurriculumData.learnersByClass[cls].orEmpty()
+        val updated = _uiState.value.attendance.toMutableMap()
+        learners.indices.forEach { idx ->
+            updated[ElimuUtils.attKey(today, cls, idx)] = AttendanceStatus.PRESENT
+        }
+        _uiState.update { it.copy(attendance = updated) }
+        persistCurrentState()
+    }
+
+    fun saveAttendance(): Boolean {
+        val today = ElimuUtils.todayIso()
+        val s = _uiState.value
+        val c = countsFor(today, s.selectedClass, s.attendance)
+        if (c.unmarked > 0) {
+            showToast("${c.unmarked} learner${if (c.unmarked > 1) "s" else ""} not marked yet")
+            return false
+        }
+        _uiState.update {
+            it.copy(
+                registerMode = "view",
+                viewMode = "day",
+                viewDateIso = today
+            )
+        }
+        persistCurrentState()
+        showToast("Register saved: ${c.present} present, ${c.absent} absent")
+        return true
+    }
+
+    fun countsFor(
+        dateIso: String = ElimuUtils.todayIso(),
+        className: String = _uiState.value.selectedClass,
+        attMap: Map<String, AttendanceStatus> = _uiState.value.attendance
+    ): AttendanceCounts {
+        val learners = CurriculumData.learnersByClass[className].orEmpty()
+        var p = 0
+        var a = 0
+        var n = 0
+        learners.indices.forEach { i ->
+            when (attMap[ElimuUtils.attKey(dateIso, className, i)]) {
+                AttendanceStatus.PRESENT -> p++
+                AttendanceStatus.ABSENT -> a++
+                null -> n++
+            }
+        }
+        return AttendanceCounts(p, a, n)
+    }
+
+    // --- Marks ---
+    fun updateScore(learnerIndex: Int, rawInput: String) {
+        val s = _uiState.value
+        val parsed = if (rawInput.isBlank()) {
+            null
+        } else {
+            rawInput.toIntOrNull()?.coerceIn(0, 100) ?: return
+        }
+        val updated = s.marks.toMutableMap()
+        updated[ElimuUtils.markKey(s.selectedClass, learnerIndex, s.selectedSubjectCode)] = parsed
+        _uiState.update { it.copy(marks = updated) }
+        persistCurrentState()
+    }
+
+    fun saveMarks() {
+        val s = _uiState.value
+        val learners = CurriculumData.learnersByClass[s.selectedClass].orEmpty()
+        val count = learners.indices.count { i ->
+            s.marks[ElimuUtils.markKey(s.selectedClass, i, s.selectedSubjectCode)] != null
+        }
+        persistCurrentState()
+        showToast("Marks saved for $count learners")
+    }
+
+    // --- Observations ---
+    fun addObservation(learnerIndex: Int, note: String): Boolean {
+        val trimmed = note.trim()
+        if (trimmed.isEmpty()) {
+            showToast("Write a note first")
+            return false
+        }
+        val cls = _uiState.value.selectedClass
+        val learnerName = CurriculumData.learnersByClass[cls]?.getOrNull(learnerIndex) ?: return false
+        val item = ObservationItem(
+            id = UUID.randomUUID().toString(),
+            className = cls,
+            learnerName = learnerName,
+            note = trimmed,
+            dateDisplay = ElimuUtils.todayDisplay()
+        )
+        _uiState.update { it.copy(observations = listOf(item) + it.observations) }
+        persistCurrentState()
+        showToast("Observation saved")
+        return true
+    }
+
+    // --- Schemes of Work ---
+    fun updateSchemeForm(transform: (SchemeFormState) -> SchemeFormState) {
+        _uiState.update { it.copy(schemeForm = transform(it.schemeForm)) }
+    }
+
+    fun selectSchemeSubject(subj: String) {
+        _uiState.update {
+            it.copy(schemeForm = SchemeFormState(subj = subj))
+        }
+    }
+
+    fun pickSchemeCurriculum(cidStr: String) {
+        val cid = cidStr.toIntOrNull()
+        val item = CurriculumData.curriculum.firstOrNull { it.id == cid }
+        if (item == null) {
+            updateSchemeForm { it.copy(cid = "") }
+            return
+        }
+        updateSchemeForm {
+            it.copy(
+                cid = cidStr,
+                strand = "${item.strandNo} ${item.strand}",
+                sub = "${item.subStrandNo} ${item.subStrand}",
+                outcomes = item.outcomes.mapIndexed { i, x -> "${('a' + i)}) $x" }.joinToString("\n"),
+                experiences = item.experiences.joinToString("\n") { e -> "\u2022 $e" },
+                kiq = item.kiq
+            )
+        }
+    }
+
+    fun addScheme() {
+        val s = _uiState.value
+        val f = s.schemeForm
+        if (f.sub.isBlank() && f.outcomes.isBlank()) {
+            showToast("Add a sub-strand or outcomes first")
+            return
+        }
+        val subj = f.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
+        val wk = f.week.ifBlank { "Week 1" }
+        val wn = wk.removePrefix("Week ").toIntOrNull() ?: 1
+        val entry = SchemeEntry(
+            id = UUID.randomUUID().toString(),
+            className = s.selectedClass,
+            subject = subj,
+            week = wk,
+            weekNum = wn,
+            lesson = f.lesson.trim(),
+            strand = f.strand.trim(),
+            subStrand = f.sub.trim(),
+            outcomes = f.outcomes.trim(),
+            experiences = f.experiences.trim(),
+            kiq = f.kiq.trim(),
+            resources = f.resources.trim(),
+            assessment = f.assessment.trim(),
+            curriculumId = f.cid.toIntOrNull()
+        )
+        _uiState.update {
+            it.copy(
+                schemes = it.schemes + entry,
+                schemeForm = SchemeFormState(subj = subj)
+            )
+        }
+        persistCurrentState()
+        showToast("Added to scheme of work")
+    }
+
+    fun deleteScheme(id: String) {
+        _uiState.update { it.copy(schemes = it.schemes.filterNot { item -> item.id == id }) }
+        persistCurrentState()
+    }
+
+    fun preparePlanFromScheme(scheme: SchemeEntry) {
+        val curr = scheme.curriculumId?.let { id -> CurriculumData.curriculum.firstOrNull { it.id == id } }
+        _uiState.update {
+            it.copy(
+                planForm = PlanFormState(
+                    subj = scheme.subject,
+                    from = scheme.id,
+                    date = ElimuUtils.todayIso(),
+                    strand = scheme.strand,
+                    sub = scheme.subStrand,
+                    outcomes = scheme.outcomes,
+                    kiq = scheme.kiq,
+                    resources = scheme.resources,
+                    assess = scheme.assessment,
+                    comps = curr?.competencies.orEmpty(),
+                    values = curr?.values.orEmpty(),
+                    pcis = curr?.pcis.orEmpty()
+                )
+            )
+        }
+    }
+
+    // --- Lesson Plans ---
+    fun updatePlanForm(transform: (PlanFormState) -> PlanFormState) {
+        _uiState.update { it.copy(planForm = transform(it.planForm)) }
+    }
+
+    fun selectPlanSubject(subj: String) {
+        _uiState.update {
+            it.copy(
+                planForm = PlanFormState(
+                    subj = subj,
+                    date = it.planForm.date.ifBlank { ElimuUtils.todayIso() }
+                )
+            )
+        }
+    }
+
+    fun pickPlanFromSchemeId(schemeId: String) {
+        val scheme = _uiState.value.schemes.firstOrNull { it.id == schemeId }
+        if (scheme == null) {
+            updatePlanForm { it.copy(from = "") }
+            return
+        }
+        preparePlanFromScheme(scheme)
+    }
+
+    fun pickPlanCurriculum(cidStr: String) {
+        val cid = cidStr.toIntOrNull()
+        val item = CurriculumData.curriculum.firstOrNull { it.id == cid }
+        if (item == null) {
+            updatePlanForm { it.copy(cid = "") }
+            return
+        }
+        updatePlanForm {
+            it.copy(
+                cid = cidStr,
+                strand = "${item.strandNo} ${item.strand}",
+                sub = "${item.subStrandNo} ${item.subStrand}",
+                outcomes = item.outcomes.mapIndexed { i, x -> "${('a' + i)}) $x" }.joinToString("\n"),
+                kiq = item.kiq,
+                comps = item.competencies,
+                values = item.values,
+                pcis = item.pcis
+            )
+        }
+    }
+
+    fun addLessonPlan() {
+        val s = _uiState.value
+        val f = s.planForm
+        if (f.sub.isBlank() && f.outcomes.isBlank()) {
+            showToast("Add a sub-strand or outcomes first")
+            return
+        }
+        val subj = f.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
+        val entry = LessonPlanEntry(
+            id = UUID.randomUUID().toString(),
+            className = s.selectedClass,
+            subject = subj,
+            date = f.date.ifBlank { ElimuUtils.todayIso() },
+            time = f.time.trim(),
+            boys = f.boys.trim(),
+            girls = f.girls.trim(),
+            strand = f.strand.trim(),
+            subStrand = f.sub.trim(),
+            outcomes = f.outcomes.trim(),
+            kiq = f.kiq.trim(),
+            competencies = f.comps.trim(),
+            values = f.values.trim(),
+            pcis = f.pcis.trim(),
+            resources = f.resources.trim(),
+            organisation = f.org.trim(),
+            introduction = f.intro.trim(),
+            development = f.dev.trim(),
+            conclusion = f.concl.trim(),
+            summary = f.summary.trim(),
+            extendedActivities = f.ext.trim(),
+            assessment = f.assess.trim(),
+            reflection = f.reflect.trim()
+        )
+        _uiState.update {
+            it.copy(
+                lessonPlans = listOf(entry) + it.lessonPlans,
+                planForm = PlanFormState(subj = subj, date = ElimuUtils.todayIso())
+            )
+        }
+        persistCurrentState()
+        showToast("Lesson plan saved")
+    }
+
+    fun deleteLessonPlan(id: String) {
+        _uiState.update { it.copy(lessonPlans = it.lessonPlans.filterNot { item -> item.id == id }) }
+        persistCurrentState()
+    }
+
+    fun prepareRecordFromPlan(plan: LessonPlanEntry) {
+        val strandJoined = if (plan.strand.isNotBlank()) "${plan.strand} \u203A ${plan.subStrand}" else plan.subStrand
+        _uiState.update {
+            it.copy(
+                recordForm = RecordFormState(
+                    subj = plan.subject,
+                    from = plan.id,
+                    week = "Week 1",
+                    date = ElimuUtils.todayIso(),
+                    status = "Taught",
+                    strand = strandJoined,
+                    work = if (plan.subStrand.isNotBlank()) "Covered ${plan.subStrand}." else "",
+                    reflect = plan.reflection
+                )
+            )
+        }
+    }
+
+    // --- Records of Work ---
+    fun updateRecordForm(transform: (RecordFormState) -> RecordFormState) {
+        _uiState.update { it.copy(recordForm = transform(it.recordForm)) }
+    }
+
+    fun selectRecordSubject(subj: String) {
+        _uiState.update {
+            it.copy(
+                recordForm = RecordFormState(
+                    subj = subj,
+                    date = it.recordForm.date.ifBlank { ElimuUtils.todayIso() },
+                    status = "Taught"
+                )
+            )
+        }
+    }
+
+    fun pickRecordFromPlanId(planId: String) {
+        val plan = _uiState.value.lessonPlans.firstOrNull { it.id == planId }
+        if (plan == null) {
+            updateRecordForm { it.copy(from = "") }
+            return
+        }
+        prepareRecordFromPlan(plan)
+    }
+
+    fun addRecord() {
+        val s = _uiState.value
+        val f = s.recordForm
+        if (f.work.isBlank() && f.reflect.isBlank()) {
+            showToast("Write the work done or a reason first")
+            return
+        }
+        val subj = f.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
+        val wk = f.week.ifBlank { "Week 1" }
+        val wn = wk.removePrefix("Week ").toIntOrNull() ?: 1
+        val entry = RecordOfWorkEntry(
+            id = UUID.randomUUID().toString(),
+            className = s.selectedClass,
+            subject = subj,
+            week = wk,
+            weekNum = wn,
+            date = f.date.ifBlank { ElimuUtils.todayIso() },
+            lesson = f.lesson.trim(),
+            status = f.status.ifBlank { "Taught" },
+            strand = f.strand.trim(),
+            work = f.work.trim(),
+            reflect = f.reflect.trim(),
+            signed = ""
+        )
+        _uiState.update {
+            it.copy(
+                records = it.records + entry,
+                recordForm = RecordFormState(subj = subj, date = ElimuUtils.todayIso(), status = "Taught")
+            )
+        }
+        persistCurrentState()
+        showToast("Record saved")
+    }
+
+    fun signRecord(id: String) {
+        val user = _uiState.value.user ?: "Teacher"
+        val stamp = "$user, ${ElimuUtils.todayDisplay()}"
+        _uiState.update { state ->
+            state.copy(
+                records = state.records.map { item ->
+                    if (item.id == id) item.copy(signed = stamp) else item
+                }
+            )
+        }
+        persistCurrentState()
+    }
+
+    fun deleteRecord(id: String) {
+        _uiState.update { it.copy(records = it.records.filterNot { item -> item.id == id }) }
+        persistCurrentState()
+    }
+
+    // --- Report Cards ---
+    fun reportCardSummary(learnerIndex: Int): ReportCardSummary {
+        val s = _uiState.value
+        val cls = s.selectedClass
+        var total = 0
+        var count = 0
+        val rows = CurriculumData.subjects.map { sj ->
+            val score = s.marks[ElimuUtils.markKey(cls, learnerIndex, sj.code)]
+            if (score != null) {
+                total += score
+                count++
+            }
+            sj.name to score
+        }
+        val avg = if (count > 0) Math.round(total.toFloat() / count) else null
+        val suffix = "|$cls|$learnerIndex"
+        var presentDays = 0
+        var recordedDays = 0
+        s.attendance.forEach { (k, v) ->
+            if (k.endsWith(suffix)) {
+                recordedDays++
+                if (v == AttendanceStatus.PRESENT) presentDays++
+            }
+        }
+        val pct = if (recordedDays > 0) Math.round(presentDays.toFloat() / recordedDays * 100f) else 0
+        return ReportCardSummary(
+            subjectRows = rows,
+            average = avg,
+            overallLevel = ElimuUtils.performanceLevel(avg),
+            presentDays = presentDays,
+            recordedDays = recordedDays,
+            attendancePercent = pct
+        )
+    }
+
+    fun saveReportComment(learnerIndex: Int, comment: String) {
+        val cls = _uiState.value.selectedClass
+        val updated = _uiState.value.reportComments.toMutableMap()
+        updated[ElimuUtils.learnerKey(cls, learnerIndex)] = comment
+        _uiState.update { it.copy(reportComments = updated) }
+        persistCurrentState()
+        showToast("Comment saved")
+    }
+
+    private fun defaultCurriculumSubject(className: String): String {
+        val grade = ElimuUtils.gradeOf(className)
+        val hit = CurriculumData.subjects.firstOrNull {
+            CurriculumData.curriculumFor(grade, it.name).isNotEmpty()
+        }
+        return hit?.name ?: "Mathematics"
+    }
+}

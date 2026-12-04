@@ -1,0 +1,6 @@
+{
+  "name": "ElimuTrack Teacher",
+  "description": "Teacher companion for attendance, marks, CBC schemes of work, lesson plans, observations, records of work, and report cards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
