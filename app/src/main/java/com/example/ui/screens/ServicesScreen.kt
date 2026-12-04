@@ -69,6 +69,7 @@ fun ServicesScreen(
         ServiceRowItem("marks", "Marks", "Enter and review scores", Icons.Outlined.Edit, AccentMarks),
         ServiceRowItem("plans", "Lesson plans", "Plan and save lessons", Icons.Outlined.Description, AccentPlans),
         ServiceRowItem("obs", "Observations", "Notes on learners", Icons.Outlined.Visibility, AccentObserve),
+        ServiceRowItem("evidence", "Learning evidence", "Competencies, values and feedback", Icons.Outlined.Assignment, AccentObserve),
         ServiceRowItem("records", "Records of work", "Record what you covered", Icons.Outlined.Assignment, AccentRecords),
         ServiceRowItem("reports", "Report cards", "View learners\u2019 report cards", Icons.Outlined.BarChart, AccentReports),
         ServiceRowItem("schemes", "Schemes of work", "Weekly breakdown", Icons.Outlined.FormatListBulleted, AccentSchemes),

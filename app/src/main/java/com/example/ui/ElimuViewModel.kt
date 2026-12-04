@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.AttendanceStatus
 import com.example.data.CurriculumData
 import com.example.data.CurriculumItem
+import com.example.data.EvidenceItem
 import com.example.data.ElimuRepository
 import com.example.data.ElimuUtils
 import com.example.data.LessonPlanEntry
@@ -51,6 +52,7 @@ data class ElimuUiState(
     val attendance: Map<String, AttendanceStatus> = emptyMap(),
     val marks: Map<String, Int?> = emptyMap(),
     val observations: List<ObservationItem> = emptyList(),
+    val evidence: List<EvidenceItem> = emptyList(),
     val schemes: List<SchemeEntry> = emptyList(),
     val lessonPlans: List<LessonPlanEntry> = emptyList(),
     val records: List<RecordOfWorkEntry> = emptyList(),
@@ -89,6 +91,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     attendance = loaded.attendance,
                     marks = loaded.marks,
                     observations = loaded.observations,
+                    evidence = loaded.evidence,
                     schemes = loaded.schemes,
                     lessonPlans = loaded.lessonPlans,
                     records = loaded.records,
@@ -117,6 +120,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             attendance = s.attendance,
             marks = s.marks,
             observations = s.observations,
+            evidence = s.evidence,
             schemes = s.schemes,
             lessonPlans = s.lessonPlans,
             records = s.records,
@@ -316,6 +320,47 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(observations = listOf(item) + it.observations) }
         persistCurrentState()
         showToast("Observation saved")
+        return true
+    }
+
+    fun addEvidence(
+        learnerIndex: Int,
+        learningArea: String,
+        activity: String,
+        tool: String,
+        competency: String,
+        value: String,
+        level: String,
+        evidence: String,
+        feedback: String,
+        reflection: String,
+        nextStep: String
+    ): Boolean {
+        val cls = _uiState.value.selectedClass
+        val learnerName = CurriculumData.learnersByClass[cls]?.getOrNull(learnerIndex) ?: return false
+        if (activity.trim().isEmpty() || evidence.trim().isEmpty()) {
+            showToast("Add an activity and evidence first")
+            return false
+        }
+        val item = EvidenceItem(
+            id = UUID.randomUUID().toString(),
+            className = cls,
+            learnerName = learnerName,
+            learningArea = learningArea.trim(),
+            activity = activity.trim(),
+            tool = tool.trim(),
+            competency = competency.trim(),
+            value = value.trim(),
+            level = level.trim(),
+            evidence = evidence.trim(),
+            feedback = feedback.trim(),
+            reflection = reflection.trim(),
+            nextStep = nextStep.trim(),
+            date = ElimuUtils.todayIso()
+        )
+        _uiState.update { it.copy(evidence = listOf(item) + it.evidence) }
+        persistCurrentState()
+        showToast("Evidence saved offline")
         return true
     }
 

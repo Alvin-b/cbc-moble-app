@@ -54,6 +54,24 @@ data class ObservationItem(
     val dateDisplay: String
 )
 
+data class EvidenceItem(
+    val id: String,
+    val className: String,
+    val learnerName: String,
+    val learningArea: String,
+    val activity: String,
+    val tool: String,
+    val competency: String,
+    val value: String,
+    val level: String,
+    val evidence: String,
+    val feedback: String,
+    val reflection: String,
+    val nextStep: String,
+    val date: String,
+    val syncStatus: String = "local"
+)
+
 data class SchemeEntry(
     val id: String,
     val className: String,

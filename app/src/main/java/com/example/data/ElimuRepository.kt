@@ -21,6 +21,7 @@ data class PersistedAppState(
     val attendance: Map<String, AttendanceStatus> = CurriculumData.seedAttendance(),
     val marks: Map<String, Int?> = CurriculumData.seedMarks(),
     val observations: List<ObservationItem> = emptyList(),
+    val evidence: List<EvidenceItem> = emptyList(),
     val schemes: List<SchemeEntry> = CurriculumData.seedSchemes(),
     val lessonPlans: List<LessonPlanEntry> = emptyList(),
     val records: List<RecordOfWorkEntry> = emptyList(),
@@ -77,6 +78,28 @@ class ElimuRepository(private val context: Context) {
             )
         }
         root.put("observations", obsArr)
+
+        val evidenceArr = JSONArray()
+        state.evidence.forEach { item ->
+            evidenceArr.put(JSONObject().apply {
+                put("id", item.id)
+                put("className", item.className)
+                put("learnerName", item.learnerName)
+                put("learningArea", item.learningArea)
+                put("activity", item.activity)
+                put("tool", item.tool)
+                put("competency", item.competency)
+                put("value", item.value)
+                put("level", item.level)
+                put("evidence", item.evidence)
+                put("feedback", item.feedback)
+                put("reflection", item.reflection)
+                put("nextStep", item.nextStep)
+                put("date", item.date)
+                put("syncStatus", item.syncStatus)
+            })
+        }
+        root.put("evidence", evidenceArr)
 
         val schArr = JSONArray()
         state.schemes.forEach { s ->
@@ -237,6 +260,31 @@ class ElimuRepository(private val context: Context) {
             }
         }
 
+        val evidence = mutableListOf<EvidenceItem>()
+        if (root.has("evidence")) {
+            val arr = root.getJSONArray("evidence")
+            for (i in 0 until arr.length()) {
+                val item = arr.getJSONObject(i)
+                evidence.add(EvidenceItem(
+                    id = item.optString("id"),
+                    className = item.optString("className"),
+                    learnerName = item.optString("learnerName"),
+                    learningArea = item.optString("learningArea"),
+                    activity = item.optString("activity"),
+                    tool = item.optString("tool"),
+                    competency = item.optString("competency"),
+                    value = item.optString("value"),
+                    level = item.optString("level"),
+                    evidence = item.optString("evidence"),
+                    feedback = item.optString("feedback"),
+                    reflection = item.optString("reflection"),
+                    nextStep = item.optString("nextStep"),
+                    date = item.optString("date"),
+                    syncStatus = item.optString("syncStatus", "local")
+                ))
+            }
+        }
+
         val schemes = mutableListOf<SchemeEntry>()
         if (root.has("schemes")) {
             val arr = root.getJSONArray("schemes")
@@ -357,6 +405,7 @@ class ElimuRepository(private val context: Context) {
             attendance = att,
             marks = marks,
             observations = observations,
+            evidence = evidence,
             schemes = schemes,
             lessonPlans = lessonPlans,
             records = records,

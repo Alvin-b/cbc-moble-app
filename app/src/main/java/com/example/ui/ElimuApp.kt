@@ -68,6 +68,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ui.screens.LessonPlansScreen
+import com.example.ui.screens.EvidenceScreen
 import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.MarksScreen
 import com.example.ui.screens.MeScreen
@@ -89,6 +90,7 @@ object ElimuRoutes {
     const val ME = "me"
     const val PLANS = "plans"
     const val OBS = "obs"
+    const val EVIDENCE = "evidence"
     const val RECORDS = "records"
     const val REPORTS = "reports"
     const val SCHEMES = "schemes"
@@ -156,6 +158,7 @@ fun ElimuApp(
                 val activeTab = when (currentRoute) {
                     ElimuRoutes.PLANS,
                     ElimuRoutes.OBS,
+                    ElimuRoutes.EVIDENCE,
                     ElimuRoutes.RECORDS,
                     ElimuRoutes.REPORTS,
                     ElimuRoutes.SCHEMES,
@@ -466,6 +469,16 @@ private fun ElimuNavHost(
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
                 onAddObservation = viewModel::addObservation
+            )
+        }
+
+        composable(ElimuRoutes.EVIDENCE) {
+            EvidenceScreen(
+                state = state,
+                onSelectClass = viewModel::selectClass,
+                onProfileClick = goProfile,
+                onBack = goBackToServices,
+                onAddEvidence = viewModel::addEvidence
             )
         }
 
