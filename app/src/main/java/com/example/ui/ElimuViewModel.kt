@@ -7,6 +7,7 @@ import com.example.data.AttendanceStatus
 import com.example.data.CurriculumData
 import com.example.data.CurriculumItem
 import com.example.data.EvidenceItem
+import com.example.data.ElimuBackendClient
 import com.example.data.ElimuRepository
 import com.example.data.ElimuUtils
 import com.example.data.LessonPlanEntry
@@ -46,6 +47,8 @@ data class ReportCardSummary(
 data class ElimuUiState(
     val isLoaded: Boolean = false,
     val user: String? = null,
+    val backendUrl: String = "",
+    val backendConnected: Boolean = false,
     val selectedClass: String = "Grade 7 Eta",
     val selectedSubjectCode: String = CurriculumData.subjects.first().code,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -71,6 +74,8 @@ data class ElimuUiState(
 
 class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ElimuRepository(application.applicationContext)
+    private var backend: ElimuBackendClient? = null
+    private var sessionToken: String? = null
 
     private val _uiState = MutableStateFlow(ElimuUiState())
     val uiState: StateFlow<ElimuUiState> = _uiState.asStateFlow()
@@ -85,6 +90,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     isLoaded = true,
                     user = loaded.user,
+                    backendUrl = loaded.backendUrl,
+                    backendConnected = loaded.backendToken != null && loaded.backendUrl.isNotBlank(),
                     selectedClass = loaded.selectedClass,
                     selectedSubjectCode = loaded.selectedSubjectCode,
                     themeMode = loaded.themeMode,
@@ -106,6 +113,11 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             }
+            sessionToken = loaded.backendToken
+            if (loaded.backendToken != null && loaded.backendUrl.isNotBlank()) {
+                backend = ElimuBackendClient(loaded.backendUrl, loaded.backendToken)
+                refreshRemoteSchemes()
+            }
         }
     }
 
@@ -114,6 +126,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         if (!s.isLoaded) return
         val persisted = PersistedAppState(
             user = s.user,
+            backendUrl = s.backendUrl,
+            backendToken = sessionToken,
             selectedClass = s.selectedClass,
             selectedSubjectCode = s.selectedSubjectCode,
             themeMode = s.themeMode,
@@ -141,20 +155,41 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun login(username: String, password: String): Boolean {
+    fun login(username: String, password: String, backendUrl: String = _uiState.value.backendUrl): Boolean {
         val trimmed = username.trim()
         if (trimmed.isEmpty() || password.isEmpty()) {
             _uiState.update { it.copy(loginError = "Enter your username and password.") }
             return false
         }
-        val formatted = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-        _uiState.update { it.copy(user = formatted, loginError = "") }
-        persistCurrentState()
+        val configuredUrl = backendUrl.trim().trimEnd('/')
+        if (configuredUrl.isBlank()) {
+            val formatted = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+            _uiState.update { it.copy(user = formatted, loginError = "", backendUrl = "", backendConnected = false) }
+            persistCurrentState()
+            return true
+        }
+        _uiState.update { it.copy(loginError = "Connecting to school workspace…", backendUrl = configuredUrl) }
+        viewModelScope.launch {
+            runCatching {
+                val client = ElimuBackendClient(configuredUrl, null)
+                val session = client.login(trimmed, password)
+                backend = client
+                sessionToken = session.token
+                client.setToken(session.token)
+                _uiState.update { it.copy(user = session.userName.ifBlank { trimmed }, loginError = "", backendUrl = configuredUrl, backendConnected = true) }
+                persistCurrentState()
+                refreshRemoteSchemes()
+            }.onFailure { error ->
+                _uiState.update { it.copy(loginError = error.message ?: "Could not connect to the school workspace.", backendConnected = false) }
+            }
+        }
         return true
     }
 
     fun logout() {
-        _uiState.update { it.copy(user = null, loginError = "") }
+        sessionToken = null
+        backend = null
+        _uiState.update { it.copy(user = null, loginError = "", backendConnected = false) }
         persistCurrentState()
     }
 
@@ -175,6 +210,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistCurrentState()
+        refreshRemoteSchemes()
     }
 
     fun selectSubjectCode(code: String) {
@@ -373,6 +409,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(schemeForm = SchemeFormState(subj = subj))
         }
+        refreshRemoteSchemes()
     }
 
     fun pickSchemeCurriculum(cidStr: String) {
@@ -427,7 +464,42 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistCurrentState()
-        showToast("Added to scheme of work")
+        val client = backend
+        if (client != null && _uiState.value.backendConnected) {
+            viewModelScope.launch {
+                runCatching {
+                    val subjectId = CurriculumData.subjects.firstOrNull { it.name == subj }?.code ?: subj
+                    client.saveScheme(s.selectedClass, subjectId, "Term 3", entry)
+                }.onSuccess { showToast("Saved to school scheme of work") }
+                    .onFailure { showToast("Saved offline; sync failed: ${it.message}") }
+            }
+        } else {
+            showToast("Added offline — connect to sync")
+        }
+    }
+
+    private fun refreshRemoteSchemes() {
+        val client = backend ?: return
+        val s = _uiState.value
+        val subject = CurriculumData.subjects.firstOrNull { it.name == s.schemeForm.subj }
+            ?: CurriculumData.subjects.firstOrNull { it.code == s.selectedSubjectCode }
+            ?: return
+        viewModelScope.launch {
+            runCatching { client.listSchemes(s.selectedClass, subject.code, "Term 3") }
+                .onSuccess { remote ->
+                    val retained = _uiState.value.schemes.filterNot {
+                        it.className == s.selectedClass && it.subject == subject.name
+                    }
+                    _uiState.update {
+                        it.copy(
+                            schemes = retained + remote.map { item -> item.copy(subject = subject.name) },
+                            backendConnected = true
+                        )
+                    }
+                    persistCurrentState()
+                }
+                .onFailure { _uiState.update { it.copy(backendConnected = false) } }
+        }
     }
 
     fun deleteScheme(id: String) {

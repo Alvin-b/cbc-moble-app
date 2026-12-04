@@ -52,11 +52,13 @@ import com.example.ui.theme.ElimuTheme
 @Composable
 fun LoginScreen(
     errorMessage: String,
-    onLogin: (String, String) -> Unit
+    onLogin: (String, String, String) -> Unit,
+    initialBackendUrl: String = ""
 ) {
     val c = ElimuTheme.colors
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
+    var backendUrl by rememberSaveable { mutableStateOf(initialBackendUrl) }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
 
@@ -135,7 +137,7 @@ fun LoginScreen(
                 keyboardActions = KeyboardActions(
                     onDone = {
                         focusManager.clearFocus()
-                        onLogin(username, password)
+                        onLogin(username, password, backendUrl)
                     }
                 ),
                 trailingIcon = {
@@ -148,6 +150,17 @@ fun LoginScreen(
                     }
                 },
                 testTag = "password_input"
+            )
+
+            ElimuTextField(
+                value = backendUrl,
+                onValueChange = { backendUrl = it },
+                label = "School backend URL (optional)",
+                placeholder = "https://your-school.elimutrack.app",
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done
+                )
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -165,7 +178,7 @@ fun LoginScreen(
 
             ElimuPrimaryButton(
                 text = "Sign in",
-                onClick = { onLogin(username, password) },
+                onClick = { onLogin(username, password, backendUrl) },
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "login_button"
             )
@@ -173,7 +186,7 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Prototype: any username and password works. Data is sample data.",
+                text = if (backendUrl.isBlank()) "Offline mode: records stay on this device. Add your school URL to use the main site." else "Connected mode: schemes use the main site curriculum and validation.",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.mute
             )

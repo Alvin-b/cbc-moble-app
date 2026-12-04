@@ -114,6 +114,13 @@ fun SchemesScreen(
                 teacherName = state.user.orEmpty()
             )
 
+            Text(
+                text = if (state.backendConnected) "Synced with school workspace" else "Offline draft — connect to sync with the main site",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (state.backendConnected) c.teal else c.mute,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+
             ElimuSectionTitle(title = "Weekly plan (${list.size})")
 
             if (list.isEmpty()) {

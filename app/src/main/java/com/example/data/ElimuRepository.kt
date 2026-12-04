@@ -15,6 +15,8 @@ private val Context.elimuDataStore: DataStore<Preferences> by preferencesDataSto
 
 data class PersistedAppState(
     val user: String? = null,
+    val backendUrl: String = "",
+    val backendToken: String? = null,
     val selectedClass: String = "Grade 7 Eta",
     val selectedSubjectCode: String = CurriculumData.subjects.first().code,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -51,6 +53,8 @@ class ElimuRepository(private val context: Context) {
     private fun encodeState(state: PersistedAppState): String {
         val root = JSONObject()
         if (state.user != null) root.put("user", state.user)
+        root.put("backendUrl", state.backendUrl)
+        if (state.backendToken != null) root.put("backendToken", state.backendToken)
         root.put("selectedClass", state.selectedClass)
         root.put("selectedSubjectCode", state.selectedSubjectCode)
         root.put("themeMode", state.themeMode.name)
@@ -201,6 +205,8 @@ class ElimuRepository(private val context: Context) {
     private fun decodeState(raw: String): PersistedAppState {
         val root = JSONObject(raw)
         val user = if (root.has("user") && !root.isNull("user")) root.getString("user") else null
+        val backendUrl = root.optString("backendUrl", "")
+        val backendToken = if (root.has("backendToken") && !root.isNull("backendToken")) root.optString("backendToken") else null
         val selectedClass = root.optString("selectedClass", "Grade 7 Eta")
             .takeIf { it in CurriculumData.learnersByClass } ?: "Grade 7 Eta"
         val selectedSubjectCode = root.optString("selectedSubjectCode", "math")
@@ -399,6 +405,8 @@ class ElimuRepository(private val context: Context) {
 
         return PersistedAppState(
             user = user,
+            backendUrl = backendUrl,
+            backendToken = backendToken,
             selectedClass = selectedClass,
             selectedSubjectCode = selectedSubjectCode,
             themeMode = themeMode,
