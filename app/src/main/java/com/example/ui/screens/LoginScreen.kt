@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.ui.components.ElimuPrimaryButton
 import com.example.ui.components.ElimuTextField
 import com.example.ui.theme.ElimuTheme
@@ -52,9 +53,12 @@ import com.example.ui.theme.ElimuTheme
 @Composable
 fun LoginScreen(
     errorMessage: String,
-    onLogin: (String, String) -> Unit
+    initialBackendUrl: String,
+    isSigningIn: Boolean,
+    onLogin: (String, String, String) -> Unit
 ) {
     val c = ElimuTheme.colors
+    var backendUrl by rememberSaveable { mutableStateOf(initialBackendUrl) }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
@@ -109,6 +113,24 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             ElimuTextField(
+                value = backendUrl,
+                onValueChange = { backendUrl = it },
+                label = "School website address (HTTPS)",
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                ),
+                testTag = "school_website_input"
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ElimuTextField(
                 value = username,
                 onValueChange = { username = it },
                 label = "Username",
@@ -135,7 +157,7 @@ fun LoginScreen(
                 keyboardActions = KeyboardActions(
                     onDone = {
                         focusManager.clearFocus()
-                        onLogin(username, password)
+                        onLogin(backendUrl, username, password)
                     }
                 ),
                 trailingIcon = {
@@ -164,8 +186,9 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(4.dp))
 
             ElimuPrimaryButton(
-                text = "Sign in",
-                onClick = { onLogin(username, password) },
+                text = if (isSigningIn) "Connecting…" else "Sign in",
+                onClick = { onLogin(backendUrl, username, password) },
+                enabled = !isSigningIn,
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "login_button"
             )
@@ -173,7 +196,11 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "Testing mode: any username and password works. Data stays on this device.",
+                text = if (BuildConfig.DEBUG) {
+                    "Enter the school website address to use shared curriculum and schemes. Leave it blank only for local UI testing."
+                } else {
+                    "Sign in through your school's HTTPS website. The session token stays in memory, so sign in again after restarting the app."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = c.mute
             )

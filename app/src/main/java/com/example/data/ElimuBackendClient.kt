@@ -1,5 +1,6 @@
 package com.example.data
 
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -8,34 +9,58 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
 
-/** Thin client for the existing ElimuTrack web API. It deliberately uses the
- * same server validation and curriculum generation logic rather than copying it
- * into Android. */
+/** Client for the same authenticated API used by the ElimuTrack website. */
 class ElimuBackendClient(
     private val baseUrl: String,
     private var token: String?
 ) {
-    private val http = OkHttpClient()
+    var onUnauthorized: (() -> Unit)? = null
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     fun setToken(value: String?) { token = value }
 
     suspend fun login(username: String, password: String): BackendSession = withContext(Dispatchers.IO) {
-        val body = JSONObject().put("username", username).put("password", password)
-        val response = request("/api/auth/login", "POST", body.toString())
-        BackendSession(
-            token = response.optString("token"),
-            userName = response.optJSONObject("user")?.optString("name").orEmpty(),
-            streams = response.optJSONArray("streams").toStringList()
-        )
+        val response = request("/api/auth/login", "POST", JSONObject()
+            .put("username", username)
+            .put("password", password)
+            .toString(), authenticated = false)
+        if (!response.optBoolean("authenticated")) {
+            throw IllegalStateException("The school server did not authenticate this account.")
+        }
+        val sessionToken = response.optString("token")
+        if (sessionToken.isBlank()) throw IllegalStateException("The school server did not return a session token.")
+        val expiresAtMillis = response.optLong("expiresAtMillis")
+        if (expiresAtMillis <= System.currentTimeMillis()) {
+            throw IllegalStateException("The school server returned an invalid session expiry.")
+        }
+        token = sessionToken
+        parseSession(response, sessionToken, expiresAtMillis)
     }
 
-    suspend fun listSchemes(stream: String, subjectId: String, term: String): List<SchemeEntry> = withContext(Dispatchers.IO) {
-        val query = "?stream=${enc(stream)}&subject=${enc(subjectId)}&term=${enc(term)}"
-        val response = request("/api/schemes$query", "GET", null)
-        val rows = response.optJSONArray("rows") ?: JSONArray()
+    /** Validates a restored bearer token and refreshes the server-authorized grants. */
+    suspend fun validateSession(): BackendSession = withContext(Dispatchers.IO) {
+        val activeToken = token?.takeIf { it.isNotBlank() }
+            ?: throw BackendHttpException(401, "Sign in to the school website again.")
+        val response = request("/api/session", "GET", null)
+        if (!response.optBoolean("authenticated")) {
+            throw BackendHttpException(401, "Your saved school session has expired. Sign in again.")
+        }
+        parseSession(response, activeToken, 0L)
+    }
+
+    suspend fun listSchemes(stream: String, subjectId: String): List<SchemeEntry> = withContext(Dispatchers.IO) {
+        val query = "?stream=${enc(stream)}&subject=${enc(subjectId)}"
+        val rows = request("/api/schemes$query", "GET", null).optJSONArray("rows") ?: JSONArray()
         (0 until rows.length()).map { i ->
             val row = rows.getJSONObject(i)
             SchemeEntry(
@@ -52,13 +77,58 @@ class ElimuBackendClient(
                 kiq = row.optString("inquiry"),
                 resources = row.optString("resources"),
                 assessment = row.optString("assessment"),
-                curriculumId = null
+                curriculumId = null,
+                term = row.optString("term", "Term 3"),
+                remarks = row.optString("remarks")
             )
         }
     }
 
-    suspend fun saveScheme(stream: String, subjectId: String, term: String, entry: SchemeEntry): SchemeSaveResult = withContext(Dispatchers.IO) {
+    suspend fun listCurriculum(grade: String, subjectId: String): List<SchemeCurriculumDesign> = withContext(Dispatchers.IO) {
+        val query = "?grade=${enc(grade)}&subject=${enc(subjectId)}"
+        val designs = request("/api/kicd$query", "GET", null).optJSONArray("designs") ?: JSONArray()
+        (0 until designs.length()).map { i ->
+            val item = designs.getJSONObject(i)
+            SchemeCurriculumDesign(
+                id = item.optString("id"),
+                grade = item.optString("grade"),
+                subjectId = item.optString("subjectId"),
+                strand = item.optString("strand"),
+                subStrand = item.optString("subStrand"),
+                suggestedLessons = item.optInt("suggestedLessons", 1).coerceAtLeast(1),
+                outcomes = item.optJSONArray("outcomes").toStringList(),
+                experiences = item.optJSONArray("experiences").toStringList(),
+                inquiry = item.optJSONArray("inquiry").toStringList(),
+                resources = item.optJSONArray("resources").toStringList(),
+                assessment = item.optJSONArray("assessment").toStringList(),
+                status = item.optString("status", "active")
+            )
+        }.filter { it.status != "disabled" && it.strand.isNotBlank() && it.subStrand.isNotBlank() }
+    }
+
+    suspend fun saveSchemeBulk(
+        stream: String,
+        subjectId: String,
+        term: String,
+        rows: List<GeneratedSchemeRow>,
+        repairRows: List<GeneratedSchemeRow>,
+        calendar: SchemeCalendar
+    ): SchemeSaveResult = withContext(Dispatchers.IO) {
+        val generated = JSONArray().apply { rows.forEach { put(it.toJson()) } }
+        val repairs = JSONArray().apply { repairRows.forEach { put(it.toJson()) } }
         val body = JSONObject()
+            .put("stream", stream)
+            .put("subjectId", subjectId)
+            .put("term", term)
+            .put("rows", generated)
+            .put("repairRows", repairs)
+            .put("calendar", calendar.toJson())
+        val response = request("/api/schemes/bulk", "POST", body.toString())
+        SchemeSaveResult(response.optInt("created"), response.optInt("skipped"), response.optInt("repaired"))
+    }
+
+    suspend fun saveScheme(stream: String, subjectId: String, term: String, entry: SchemeEntry) = withContext(Dispatchers.IO) {
+        request("/api/schemes", "POST", JSONObject()
             .put("stream", stream)
             .put("subjectId", subjectId)
             .put("term", term)
@@ -71,36 +141,145 @@ class ElimuBackendClient(
             .put("inquiry", entry.kiq)
             .put("resources", entry.resources)
             .put("assessment", entry.assessment)
-        val serverRow = entry.id.startsWith("sch_")
-        val response = request("/api/schemes", if (serverRow) "PUT" else "POST", body.putIfNotBlank("id", entry.id.takeIf { serverRow }.orEmpty()).toString())
-        SchemeSaveResult(response.optInt("created", 1), response.optInt("skipped", 0), response.optInt("repaired", 0))
+            .put("remarks", entry.remarks)
+            .toString())
     }
 
-    private fun request(path: String, method: String, payload: String?): JSONObject {
-        val url = baseUrl.trimEnd('/') + path
-        val builder = Request.Builder().url(url).header("Accept", "application/json")
-        token?.takeIf { it.isNotBlank() }?.let { builder.header("Authorization", "Bearer $it") }
-        if (method != "GET") builder.method(method, (payload ?: "{}").toRequestBody(jsonType))
-        else builder.get()
+    suspend fun deleteScheme(id: String): Unit = withContext(Dispatchers.IO) {
+        request("/api/schemes", "DELETE", JSONObject().put("id", id).toString())
+    }
+
+    suspend fun logout() = withContext(Dispatchers.IO) {
+        try {
+            if (!token.isNullOrBlank()) request("/api/auth/logout", "POST", "{}")
+        } finally {
+            token = null
+        }
+    }
+
+    private fun request(path: String, method: String, payload: String?, authenticated: Boolean = true): JSONObject {
+        val builder = Request.Builder()
+            .url(baseUrl.trimEnd('/') + path)
+            .header("Accept", "application/json")
+        if (authenticated) {
+            val activeToken = token?.takeIf { it.isNotBlank() }
+                ?: throw BackendHttpException(401, "Sign in to the school website again.")
+            builder.header("Authorization", "Bearer $activeToken")
+        }
+        if (method == "GET") builder.get()
+        else builder.method(method, (payload ?: "{}").toRequestBody(jsonType))
         http.newCall(builder.build()).execute().use { response ->
             val raw = response.body?.string().orEmpty()
             val parsed = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
             if (!response.isSuccessful) {
-                val message = parsed.optString("message").ifBlank { parsed.optString("error") }.ifBlank { "Backend request failed (${response.code})" }
-                throw IllegalStateException(message)
+                val message = parsed.optString("message").ifBlank { parsed.optString("error") }
+                    .ifBlank { "School server request failed (${response.code})" }
+                if (authenticated && response.code == 401) onUnauthorized?.invoke()
+                throw BackendHttpException(response.code, message)
             }
             return parsed
         }
     }
 
     private fun enc(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
+    private fun parseSession(response: JSONObject, sessionToken: String, expiresAtMillis: Long) = BackendSession(
+        token = sessionToken,
+        role = response.optString("role"),
+        userName = response.optJSONObject("staff")?.optString("name")
+            ?.takeIf { it.isNotBlank() }
+            ?: response.optJSONObject("user")?.optString("name").orEmpty(),
+        streams = response.optJSONArray("streams").toStringList(),
+        services = response.optJSONArray("services").toStringList(),
+        expiresAtMillis = expiresAtMillis
+    )
 
-    private fun JSONArray?.toStringList(): List<String> = if (this == null) emptyList() else (0 until length()).map { getString(it) }
+    private fun JSONArray?.toStringList(): List<String> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
 
-    private fun JSONObject.putIfNotBlank(key: String, value: String): JSONObject = apply {
-        if (value.isNotBlank()) put(key, value)
+    companion object {
+        fun validateBaseUrl(raw: String, debugBuild: Boolean): String {
+            val normalized = raw.trim().trimEnd('/')
+            val uri = Uri.parse(normalized)
+            val scheme = uri.scheme?.lowercase()
+            val host = uri.host?.lowercase()
+            val loopback = host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"
+            require(!host.isNullOrBlank() && (scheme == "https" || (debugBuild && loopback && scheme == "http"))) {
+                "Enter a valid HTTPS school website address. HTTP is allowed only for a local debug server."
+            }
+            require(uri.userInfo == null && uri.query == null && uri.fragment == null) {
+                "Enter only the school website address, without credentials, query parameters or fragments."
+            }
+            return normalized
+        }
     }
 }
 
-data class BackendSession(val token: String, val userName: String, val streams: List<String>)
+data class BackendSession(
+    val token: String,
+    val role: String,
+    val userName: String,
+    val streams: List<String>,
+    val services: List<String>,
+    val expiresAtMillis: Long
+)
+
+class BackendHttpException(val statusCode: Int, message: String) : IOException(message)
+
+data class SchemeCurriculumDesign(
+    val id: String,
+    val grade: String,
+    val subjectId: String,
+    val strand: String,
+    val subStrand: String,
+    val suggestedLessons: Int,
+    val outcomes: List<String>,
+    val experiences: List<String>,
+    val inquiry: List<String>,
+    val resources: List<String>,
+    val assessment: List<String>,
+    val status: String
+)
+
+data class GeneratedSchemeRow(
+    val week: Int,
+    val lesson: Int,
+    val strand: String,
+    val subStrand: String,
+    val outcomes: String,
+    val experiences: String,
+    val inquiry: String,
+    val resources: String,
+    val assessment: String,
+    val remarks: String = ""
+) {
+    fun toJson() = JSONObject()
+        .put("week", week)
+        .put("lesson", lesson)
+        .put("strand", strand)
+        .put("subStrand", subStrand)
+        .put("outcomes", outcomes)
+        .put("experiences", experiences)
+        .put("inquiry", inquiry)
+        .put("resources", resources)
+        .put("assessment", assessment)
+        .put("remarks", remarks)
+}
+
+data class SchemeCalendar(
+    val startWeek: Int,
+    val endWeek: Int,
+    val firstLesson: Int,
+    val lastLesson: Int,
+    val lessonsPerWeek: Int,
+    val breakWeeks: List<Int>
+) {
+    fun toJson() = JSONObject()
+        .put("startWeek", startWeek)
+        .put("endWeek", endWeek)
+        .put("firstLesson", firstLesson)
+        .put("lastLesson", lastLesson)
+        .put("lessonsPerWeek", lessonsPerWeek)
+        .put("breakWeeks", JSONArray(breakWeeks))
+}
+
 data class SchemeSaveResult(val created: Int, val skipped: Int, val repaired: Int)

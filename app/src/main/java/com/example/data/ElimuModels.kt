@@ -86,7 +86,9 @@ data class SchemeEntry(
     val kiq: String,
     val resources: String,
     val assessment: String,
-    val curriculumId: Int?
+    val curriculumId: Int?,
+    val term: String = "Term 3",
+    val remarks: String = ""
 )
 
 data class LessonPlanEntry(

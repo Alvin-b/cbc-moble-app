@@ -123,6 +123,8 @@ class ElimuRepository(private val context: Context) {
                     put("resources", s.resources)
                     put("assessment", s.assessment)
                     if (s.curriculumId != null) put("curriculumId", s.curriculumId)
+                    put("term", s.term)
+                    put("remarks", s.remarks)
                 }
             )
         }
@@ -323,7 +325,9 @@ class ElimuRepository(private val context: Context) {
                         kiq = s.optString("kiq"),
                         resources = s.optString("resources"),
                         assessment = s.optString("assessment"),
-                        curriculumId = if (s.has("curriculumId") && !s.isNull("curriculumId")) s.optInt("curriculumId") else null
+                        curriculumId = if (s.has("curriculumId") && !s.isNull("curriculumId")) s.optInt("curriculumId") else null,
+                        term = s.optString("term", "Term 3"),
+                        remarks = s.optString("remarks")
                     )
                 )
             }

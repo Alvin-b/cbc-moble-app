@@ -100,7 +100,8 @@ fun ElimuTopBar(
     onLightHeader: Boolean = false,
     onSelectClass: (String) -> Unit,
     onProfileClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    classOptions: List<String> = CurriculumData.classNames
 ) {
     val c = ElimuTheme.colors
     var expanded by remember { mutableStateOf(false) }
@@ -151,7 +152,7 @@ fun ElimuTopBar(
                 onDismissRequest = { expanded = false },
                 containerColor = c.surf
             ) {
-                CurriculumData.classNames.forEach { cls ->
+                classOptions.forEach { cls ->
                     DropdownMenuItem(
                         text = {
                             Text(
@@ -205,7 +206,8 @@ fun ElimuPageHeader(
     onSelectClass: (String) -> Unit,
     onProfileClick: () -> Unit,
     backLabel: String? = null,
-    onBackClick: (() -> Unit)? = null
+    onBackClick: (() -> Unit)? = null,
+    classOptions: List<String> = CurriculumData.classNames
 ) {
     val c = ElimuTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -217,7 +219,8 @@ fun ElimuPageHeader(
             userName = userName,
             onLightHeader = false,
             onSelectClass = onSelectClass,
-            onProfileClick = onProfileClick
+            onProfileClick = onProfileClick,
+            classOptions = classOptions
         )
         Text(
             text = title,
