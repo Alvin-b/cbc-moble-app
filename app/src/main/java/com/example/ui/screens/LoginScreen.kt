@@ -1,19 +1,10 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -23,187 +14,165 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.ui.components.ElimuPrimaryButton
 import com.example.ui.components.ElimuTextField
 import com.example.ui.theme.ElimuTheme
+import com.example.data.extractElimuInvitationCode
+import com.example.data.decodeInvitationQrImage
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun LoginScreen(
     errorMessage: String,
-    initialBackendUrl: String,
     isSigningIn: Boolean,
-    onLogin: (String, String, String) -> Unit
+    onLogin: (String, String, String) -> Unit,
+    onAcceptInvitation: (String, String) -> Unit
 ) {
     val c = ElimuTheme.colors
-    var backendUrl by rememberSaveable { mutableStateOf(initialBackendUrl) }
+    var invitationMode by rememberSaveable { mutableStateOf(false) }
+    var schoolCode by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
+    var inviteCode by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var readingQr by remember { mutableStateOf(false) }
+    var qrMessage by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.bg)
-            .statusBarsPadding()
-            .imePadding(),
-        contentAlignment = Alignment.Center
-    ) {
+    fun applyInvitationQr(payload: String?) {
+        val code = payload?.let(::extractElimuInvitationCode)
+        if (code == null) {
+            qrMessage = "That QR is not a valid ElimuTrack invitation. Scan another or enter the code manually."
+        } else {
+            inviteCode = code
+            qrMessage = "Invitation QR recognized. Choose a password to continue."
+        }
+    }
+    val savedQrPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            readingQr = true
+            qrMessage = "Reading saved QR image…"
+            scope.launch {
+                val payload = withContext(Dispatchers.IO) {
+                    runCatching { decodeInvitationQrImage(context, uri) }.getOrNull()
+                }
+                if (payload == null) {
+                    qrMessage = "Could not read a QR invitation from that image. Choose a clearer image or scan it with the camera."
+                } else {
+                    applyInvitationQr(payload)
+                }
+                readingQr = false
+            }
+        }
+    }
+    val submit = {
+        focusManager.clearFocus()
+        if (invitationMode) onAcceptInvitation(inviteCode, password)
+        else onLogin(schoolCode, username, password)
+    }
+    Box(Modifier.fillMaxSize().background(c.bg).statusBarsPadding().imePadding(), contentAlignment = Alignment.Center) {
         Column(
-            modifier = Modifier
-                .widthIn(max = 500.dp)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 24.dp),
+            Modifier.widthIn(max = 500.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .shadow(12.dp, RoundedCornerShape(20.dp), ambientColor = c.teal, spotColor = c.teal)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(c.teal),
-                contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Description,
-                    contentDescription = "ElimuTrack Teacher",
-                    tint = c.tealInk,
-                    modifier = Modifier.size(30.dp)
+            Box(Modifier.size(64.dp).shadow(12.dp, RoundedCornerShape(20.dp), ambientColor = c.teal, spotColor = c.teal).clip(RoundedCornerShape(20.dp)).background(c.teal), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Description, "ElimuTrack Teacher", tint = c.tealInk, modifier = Modifier.size(30.dp))
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("ElimuTrack Teacher", style = MaterialTheme.typography.headlineLarge, color = c.ink)
+            Spacer(Modifier.height(4.dp))
+            Text(if (invitationMode) "Set up your teacher account using the invitation from your school." else "Sign in with the credentials provided by your school.", style = MaterialTheme.typography.bodySmall, color = c.mute)
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !invitationMode, onClick = { invitationMode = false }, label = { Text("Sign in") })
+                FilterChip(selected = invitationMode, onClick = { invitationMode = true }, label = { Text("Accept invitation") })
+            }
+            if (invitationMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            qrMessage = ""
+                            readingQr = true
+                            val options = GmsBarcodeScannerOptions.Builder()
+                                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                                .build()
+                            try {
+                                GmsBarcodeScanning.getClient(context, options).startScan()
+                                    .addOnSuccessListener { barcode -> applyInvitationQr(barcode.rawValue) }
+                                    .addOnCanceledListener { qrMessage = "QR scan cancelled. You can scan again, choose a saved image, or enter the code." }
+                                    .addOnFailureListener { qrMessage = "Camera scanning is unavailable. Choose a saved QR image or enter the code." }
+                                    .addOnCompleteListener { readingQr = false }
+                            } catch (_: Exception) {
+                                readingQr = false
+                                qrMessage = "Camera scanning is unavailable. Choose a saved QR image or enter the code."
+                            }
+                        },
+                        enabled = !readingQr && !isSigningIn,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Scan QR") }
+                    OutlinedButton(
+                        onClick = { qrMessage = ""; savedQrPicker.launch("image/*") },
+                        enabled = !readingQr && !isSigningIn,
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Choose QR image") }
+                }
+                if (readingQr || qrMessage.isNotBlank()) {
+                    Text(
+                        if (readingQr && qrMessage.isBlank()) "Opening QR scanner…" else qrMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (qrMessage.startsWith("Invitation QR")) c.teal else c.mute
+                    )
+                }
+                ElimuTextField(
+                    value = inviteCode, onValueChange = { inviteCode = it }, label = "Invitation code",
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }), testTag = "invite_code_input"
+                )
+            } else {
+                ElimuTextField(
+                    value = schoolCode, onValueChange = { schoolCode = it }, label = "School code",
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }), testTag = "school_code_input"
+                )
+                ElimuTextField(
+                    value = username, onValueChange = { username = it }, label = "Username",
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }), testTag = "username_input"
                 )
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = "ElimuTrack Teacher",
-                style = MaterialTheme.typography.headlineLarge,
-                color = c.ink
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "Sign in with the login your school administrator gave you.",
-                style = MaterialTheme.typography.bodySmall,
-                color = c.mute
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
             ElimuTextField(
-                value = backendUrl,
-                onValueChange = { backendUrl = it },
-                label = "School website address (HTTPS)",
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Next
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                ),
-                testTag = "school_website_input"
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            ElimuTextField(
-                value = username,
-                onValueChange = { username = it },
-                label = "Username",
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    imeAction = ImeAction.Next
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                ),
-                testTag = "username_input"
-            )
-
-            ElimuTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = "Password",
+                value = password, onValueChange = { password = it }, label = if (invitationMode) "Choose password" else "Password",
                 visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        focusManager.clearFocus()
-                        onLogin(backendUrl, username, password)
-                    }
-                ),
-                trailingIcon = {
-                    IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                        Icon(
-                            imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                            contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                            tint = c.mute
-                        )
-                    }
-                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                trailingIcon = { IconButton(onClick = { passwordVisible = !passwordVisible }) { Icon(if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (passwordVisible) "Hide password" else "Show password", tint = c.mute) } },
                 testTag = "password_input"
             )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            AnimatedVisibility(visible = errorMessage.isNotEmpty()) {
-                Text(
-                    text = errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.bad,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
+            Spacer(Modifier.height(8.dp))
+            AnimatedVisibility(errorMessage.isNotEmpty()) {
+                Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = c.bad, modifier = Modifier.padding(bottom = 8.dp))
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            ElimuPrimaryButton(
-                text = if (isSigningIn) "Connecting…" else "Sign in",
-                onClick = { onLogin(backendUrl, username, password) },
-                enabled = !isSigningIn,
-                modifier = Modifier.fillMaxWidth(),
-                testTag = "login_button"
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = if (BuildConfig.DEBUG) {
-                    "Enter the school website address to use shared curriculum and schemes. Leave it blank only for local UI testing."
-                } else {
-                    "Your session is encrypted on this device and checked with your school's website when the app starts. It may expire or be revoked; sign out to clear it from this device."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = c.mute
-            )
+            ElimuPrimaryButton(text = if (isSigningIn) "Connecting…" else if (invitationMode) "Create account" else "Sign in", onClick = submit, enabled = !isSigningIn, modifier = Modifier.fillMaxWidth(), testTag = if (invitationMode) "accept_invitation_button" else "login_button")
+            Spacer(Modifier.height(12.dp))
+            Text("Your school connection is configured for this app. Your session is encrypted on this device and checked with the school server when the app starts.", style = MaterialTheme.typography.bodySmall, color = c.mute)
         }
     }
 }

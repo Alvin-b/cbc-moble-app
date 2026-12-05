@@ -1,5 +1,7 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 
+fun String.toBuildConfigString(): String = "\"" + replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -20,6 +22,10 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    val apiBaseUrl = providers.gradleProperty("elimuApiBaseUrl")
+      .orElse(providers.environmentVariable("ELIMU_API_BASE_URL"))
+      .orElse("").get()
+    buildConfigField("String", "ELIMU_API_BASE_URL", apiBaseUrl.toBuildConfigString())
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -122,6 +128,8 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.okhttp)
+  implementation(libs.play.services.code.scanner)
+  implementation(libs.zxing.core)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

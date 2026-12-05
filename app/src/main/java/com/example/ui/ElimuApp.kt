@@ -147,9 +147,9 @@ fun ElimuApp(
                 onRouteChanged(null)
                 LoginScreen(
                     errorMessage = state.loginError,
-                    initialBackendUrl = state.backendUrl,
                     isSigningIn = state.isSigningIn,
-                    onLogin = { url, u, p -> viewModel.login(url, u, p) }
+                    onLogin = viewModel::login,
+                    onAcceptInvitation = viewModel::acceptInvitation
                 )
             } else {
                 val navController = rememberNavController()

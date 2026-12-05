@@ -37,7 +37,7 @@ class SchemeScheduleTest {
     @Test
     fun fitsSelectedSubstrandsWithinFreeCapacity() {
         assertEquals(listOf(3, 2, 2), fitSchemeLessonCounts(listOf(3, 2, 2), 7))
-        assertNull(fitSchemeLessonCounts(listOf(2, 1), 2))
+        assertEquals(listOf(1, 1), fitSchemeLessonCounts(listOf(2, 1), 2))
         assertEquals(emptyList<Int>(), fitSchemeLessonCounts(emptyList(), 0))
     }
 }

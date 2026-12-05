@@ -29,11 +29,24 @@ class ElimuBackendClient(
 
     fun setToken(value: String?) { token = value }
 
-    suspend fun login(username: String, password: String): BackendSession = withContext(Dispatchers.IO) {
+    suspend fun login(schoolCode: String, username: String, password: String): BackendSession = withContext(Dispatchers.IO) {
         val response = request("/api/auth/login", "POST", JSONObject()
+            .put("schoolCode", schoolCode)
             .put("username", username)
             .put("password", password)
             .toString(), authenticated = false)
+        acceptSession(response)
+    }
+
+    suspend fun acceptInvite(inviteCode: String, password: String): BackendSession = withContext(Dispatchers.IO) {
+        val response = request("/api/auth/accept-invite", "POST", JSONObject()
+            .put("inviteCode", inviteCode)
+            .put("password", password)
+            .toString(), authenticated = false)
+        acceptSession(response)
+    }
+
+    private fun acceptSession(response: JSONObject): BackendSession {
         if (!response.optBoolean("authenticated")) {
             throw IllegalStateException("The school server did not authenticate this account.")
         }
@@ -44,7 +57,7 @@ class ElimuBackendClient(
             throw IllegalStateException("The school server returned an invalid session expiry.")
         }
         token = sessionToken
-        parseSession(response, sessionToken, expiresAtMillis)
+        return parseSession(response, sessionToken, expiresAtMillis)
     }
 
     /** Validates a restored bearer token and refreshes the server-authorized grants. */

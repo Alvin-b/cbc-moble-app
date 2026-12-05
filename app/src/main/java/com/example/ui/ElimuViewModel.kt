@@ -343,53 +343,60 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun login(backendUrl: String, username: String, password: String) {
+    fun login(schoolCode: String, username: String, password: String) {
         val trimmed = username.trim()
-        if (trimmed.isEmpty() || password.isEmpty()) {
-            _uiState.update { it.copy(loginError = "Enter your username and password.") }
+        val baseUrl = BuildConfig.ELIMU_API_BASE_URL.trim()
+        if (schoolCode.trim().isEmpty() || trimmed.isEmpty() || password.isEmpty()) {
+            _uiState.update { it.copy(loginError = "Enter your school code, username and password.") }
             return
         }
-        if (backendUrl.isBlank() && !BuildConfig.DEBUG) {
-            _uiState.update {
-                it.copy(loginError = "Enter your school's secure website address to sign in.")
-            }
+        if (baseUrl.isBlank()) {
+            if (BuildConfig.DEBUG) {
+                val formatted = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                _uiState.update { it.copy(user = formatted, loginError = "", backendConnected = false, serverStreams = emptyList()) }
+                persistCurrentState()
+            } else _uiState.update { it.copy(loginError = "Sign-in is not configured for this app build. Ask your school administrator to provide the app's API configuration.") }
             return
         }
-        if (backendUrl.isBlank()) {
-            // Debug-only local prototype login. A configured website URL always uses server auth.
-            val formatted = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            _uiState.update { it.copy(user = formatted, loginError = "", backendConnected = false, serverStreams = emptyList()) }
-            persistCurrentState()
+        authenticate(baseUrl) { client -> client.login(schoolCode.trim(), trimmed, password) }
+    }
+
+    fun acceptInvitation(inviteCode: String, password: String) {
+        val code = inviteCode.trim()
+        val baseUrl = BuildConfig.ELIMU_API_BASE_URL.trim()
+        if (code.isEmpty() || password.isEmpty()) {
+            _uiState.update { it.copy(loginError = "Enter your invitation code and choose a password.") }
             return
         }
+        if (baseUrl.isBlank()) {
+            _uiState.update { it.copy(loginError = "Invitation acceptance is unavailable because this app build has no API configured.") }
+            return
+        }
+        authenticate(baseUrl) { client -> client.acceptInvite(code, password) }
+    }
+
+    private fun authenticate(baseUrl: String, signIn: suspend (ElimuBackendClient) -> com.example.data.BackendSession) {
         viewModelScope.launch {
             _uiState.update { it.copy(isSigningIn = true, loginError = "") }
             try {
-                val normalized = ElimuBackendClient.validateBaseUrl(backendUrl, BuildConfig.DEBUG)
+                val normalized = ElimuBackendClient.validateBaseUrl(baseUrl, BuildConfig.DEBUG)
                 val client = ElimuBackendClient(normalized, null)
-                val session = client.login(trimmed, password)
+                val session = signIn(client)
                 requireValidTeacherAccess(session)
-                secureSessionStore.save(
-                    StoredTeacherSession(
-                        token = session.token,
-                        baseUrl = normalized,
-                        expiresAtMillis = session.expiresAtMillis,
-                        userName = session.userName.ifBlank { trimmed },
-                        staffId = session.staffId
-                    )
-                )
+                secureSessionStore.save(StoredTeacherSession(
+                    token = session.token,
+                    baseUrl = normalized,
+                    expiresAtMillis = session.expiresAtMillis,
+                    userName = session.userName,
+                    staffId = session.staffId
+                ))
                 installSession(client, session, normalized)
                 refreshTeacherRecords()
                 refreshRemoteSchemes()
             } catch (error: Exception) {
                 sessionToken = null
                 backend = null
-                _uiState.update {
-                    it.copy(
-                        isSigningIn = false,
-                        loginError = error.message ?: "Could not sign in to the school website. Check the address and try again."
-                    )
-                }
+                _uiState.update { it.copy(isSigningIn = false, loginError = error.message ?: "Could not sign in to the school server. Check your connection and try again.") }
             }
         }
     }
