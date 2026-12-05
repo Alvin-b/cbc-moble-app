@@ -489,7 +489,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun generateSchemes(selectedIds: Set<Int>, lessonsPerWeek: Int, startWeek: Int) {
+    fun generateSchemes(selectedIds: Set<Int>, lessonsPerWeek: Int, startWeek: Int, teachingWeeks: Int, breakWeeks: Int) {
         val s = _uiState.value
         val subject = s.schemeForm.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
         val grade = ElimuUtils.gradeOf(s.selectedClass)
@@ -506,18 +506,25 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             showToast("The selected sub-strands are already in this scheme")
             return
         }
+        val availableLessons = (teachingWeeks - breakWeeks).coerceAtLeast(0) * lessonsPerWeek.coerceIn(1, 6)
+        val requestedLessons = candidates.sumOf { (it.lessons ?: 1).coerceIn(1, 20) }
+        if (requestedLessons > availableLessons) {
+            showToast("The selected content needs $requestedLessons lessons, but only $availableLessons fit in the teaching period")
+            return
+        }
         val usedSlots = existing.map { it.weekNum to (it.lesson.toIntOrNull() ?: 1) }.toMutableSet()
         var week = startWeek.coerceIn(1, 40)
         var lesson = 1
+        val lastWeek = (startWeek + (teachingWeeks - breakWeeks).coerceAtLeast(0) - 1).coerceAtMost(40)
         val generated = mutableListOf<SchemeEntry>()
         var overflow = false
         candidates.forEach { item ->
             repeat((item.lessons ?: 1).coerceIn(1, 20)) {
-                while ((week to lesson) in usedSlots && week <= 40) {
+                while ((week to lesson) in usedSlots && week <= lastWeek) {
                     lesson += 1
                     if (lesson > lessonsPerWeek.coerceIn(1, 6)) { lesson = 1; week += 1 }
                 }
-                if (week > 40) { overflow = true; return@repeat }
+                if (week > lastWeek) { overflow = true; return@repeat }
                 generated += SchemeEntry(
                     id = UUID.randomUUID().toString(), className = s.selectedClass, subject = subject,
                     week = "Week $week", weekNum = week, lesson = lesson.toString(),

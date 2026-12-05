@@ -303,7 +303,8 @@ fun ElimuPrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    testTag: String? = null
+    testTag: String? = null,
+    enabled: Boolean = true
 ) {
     val c = ElimuTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
@@ -315,6 +316,7 @@ fun ElimuPrimaryButton(
     )
     Button(
         onClick = onClick,
+        enabled = enabled,
         interactionSource = interactionSource,
         shape = RoundedCornerShape(14.dp),
         colors = ButtonDefaults.buttonColors(

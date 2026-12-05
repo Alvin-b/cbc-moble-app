@@ -56,7 +56,7 @@ fun SchemesScreen(
     onUpdateForm: ((SchemeFormState) -> SchemeFormState) -> Unit,
     onPickCurriculum: (String) -> Unit,
     onAddScheme: () -> Unit,
-    onGenerateSchemes: (Set<Int>, Int, Int) -> Unit,
+    onGenerateSchemes: (Set<Int>, Int, Int, Int, Int) -> Unit,
     onPlanFromScheme: (SchemeEntry) -> Unit,
     onDeleteScheme: (String) -> Unit
 ) {
@@ -72,9 +72,14 @@ fun SchemesScreen(
     val list = state.schemes.filter { it.className == state.selectedClass && it.subject == subj }.sortedWith(compareBy({ it.weekNum }, { it.lesson }))
     val groups = currRows.groupBy { "${it.strandNo} ${it.strand}" }.toSortedMap()
     var selectedIds by remember(grade, subj) { mutableStateOf(emptySet<Int>()) }
-    var lessonsPerWeek by remember(grade, subj) { mutableIntStateOf(3) }
+    val recommendedLessons = CurriculumData.recommendedLessonsPerWeek(state.selectedClass, subj)
+    var lessonsPerWeek by remember(grade, subj) { mutableIntStateOf(recommendedLessons ?: 1) }
+    var teachingWeeks by remember(grade, subj) { mutableIntStateOf(13) }
+    var breakWeeks by remember(grade, subj) { mutableIntStateOf(0) }
     var startWeek by remember(grade, subj) { mutableIntStateOf(1) }
     val totalLessons = currRows.filter { it.id in selectedIds }.sumOf { (it.lessons ?: 1).coerceIn(1, 20) }
+    val availableLessons = (teachingWeeks - breakWeeks).coerceAtLeast(0) * lessonsPerWeek
+    val overCapacity = totalLessons > availableLessons
     val existingKeys = list.map { "${it.strand}::${it.subStrand}" }.toSet()
 
     Box(
@@ -106,14 +111,30 @@ fun SchemesScreen(
                         onSelect = { lessonsPerWeek = it.toInt() }, modifier = Modifier.weight(1f)
                     )
                     ElimuDropdownField(
+                        label = "Teaching weeks", selectedValue = teachingWeeks.toString(),
+                        options = (1..20).map { DropdownOption(it.toString(), "${it} weeks") },
+                        onSelect = { teachingWeeks = it.toInt() }, modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    ElimuDropdownField(
+                        label = "Break weeks", selectedValue = breakWeeks.toString(),
+                        options = (0..6).map { DropdownOption(it.toString(), it.toString()) },
+                        onSelect = { breakWeeks = it.toInt().coerceAtMost((teachingWeeks - 1).coerceAtLeast(0)) }, modifier = Modifier.weight(1f)
+                    )
+                    ElimuDropdownField(
                         label = "Start week", selectedValue = startWeek.toString(),
                         options = (1..13).map { DropdownOption(it.toString(), "Week $it") },
                         onSelect = { startWeek = it.toInt() }, modifier = Modifier.weight(1f)
                     )
                 }
                 Text(
-                    text = "Lessons per week controls how selected sub-strands are spread across WK/LSN.",
+                    text = if (recommendedLessons != null) "KICD recommends $recommendedLessons lessons per week for this learning area. You can override it for your school timetable." else "No verified KICD default is loaded for this learning area; choose the school timetable value.",
                     style = MaterialTheme.typography.labelSmall, color = c.mute, modifier = Modifier.padding(top = 8.dp)
+                )
+                Text(
+                    text = "Capacity: $availableLessons lessons • selected: $totalLessons • ${if (overCapacity) "${totalLessons - availableLessons} over capacity" else "${availableLessons - totalLessons} remaining"}",
+                    style = MaterialTheme.typography.labelSmall, color = if (overCapacity) c.warn else c.teal, modifier = Modifier.padding(top = 4.dp)
                 )
             }
 
@@ -166,7 +187,8 @@ fun SchemesScreen(
                     Spacer(Modifier.height(8.dp))
                     ElimuPrimaryButton(
                         text = "Generate scheme of work",
-                        onClick = { onGenerateSchemes(selectedIds, lessonsPerWeek, startWeek) },
+                        onClick = { onGenerateSchemes(selectedIds, lessonsPerWeek, startWeek, teachingWeeks, breakWeeks) },
+                        enabled = !overCapacity && selectedIds.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(), testTag = "generate_scheme_button"
                     )
                 }

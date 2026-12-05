@@ -72,6 +72,36 @@ object CurriculumData {
         SubjectInfo("rel_pp", "Religious Education Activities")
     )
 
+    private val lowerPrimarySchemeSubjects: List<SubjectInfo> = listOf(
+        SubjectInfo("eng_p", "English"),
+        SubjectInfo("kis_p", "Kiswahili"),
+        SubjectInfo("math_p", "Mathematics"),
+        SubjectInfo("env_p", "Environmental Activities"),
+        SubjectInfo("rel_p", "Religious Education"),
+        SubjectInfo("crt_p", "Creative Arts & Movement")
+    )
+
+    private val upperPrimarySchemeSubjects: List<SubjectInfo> = listOf(
+        SubjectInfo("eng_p", "English"),
+        SubjectInfo("kis_p", "Kiswahili"),
+        SubjectInfo("math_p", "Mathematics"),
+        SubjectInfo("env_p", "Science & Technology"),
+        SubjectInfo("rel_p", "Religious Education"),
+        SubjectInfo("crt_p", "Creative Arts & Movement")
+    )
+
+    private val juniorSchoolSchemeSubjects: List<SubjectInfo> = listOf(
+        SubjectInfo("eng", "English"),
+        SubjectInfo("kis", "Kiswahili"),
+        SubjectInfo("math", "Mathematics"),
+        SubjectInfo("isci", "Integrated Science"),
+        SubjectInfo("sost", "Social Studies"),
+        SubjectInfo("agri", "Agriculture"),
+        SubjectInfo("ptech", "Pre-Technical Studies"),
+        SubjectInfo("arts", "Creative Arts & Sports"),
+        SubjectInfo("reled", "Religious Education")
+    )
+
     val subjects: List<SubjectInfo> = listOf(
         SubjectInfo("math", "Mathematics"),
         SubjectInfo("eng", "English"),
@@ -82,7 +112,43 @@ object CurriculumData {
     )
 
     fun subjectsForClass(className: String): List<SubjectInfo> =
-        if (ElimuUtils.gradeOf(className).startsWith("PP")) prePrimarySubjects else subjects
+        when (val grade = ElimuUtils.gradeOf(className)) {
+            "PP1", "PP2" -> prePrimarySubjects
+            "Grade 1", "Grade 2", "Grade 3" -> lowerPrimarySchemeSubjects
+            "Grade 4", "Grade 5", "Grade 6" -> upperPrimarySchemeSubjects
+            else -> juniorSchoolSchemeSubjects
+        }
+
+    /** Verified KICD/Ministry weekly allocations; null means teacher choice. */
+    fun recommendedLessonsPerWeek(className: String, subject: String): Int? {
+        val grade = ElimuUtils.gradeOf(className)
+        return when (grade) {
+            "PP1", "PP2" -> mapOf(
+                "Language Activities" to 5,
+                "Mathematical Activities" to 5,
+                "Environmental Activities" to 5,
+                "Psychomotor & Creative Activities" to 8,
+                "Religious Education Activities" to 1
+            )[subject]
+            "Grade 1", "Grade 2", "Grade 3" -> mapOf(
+                "English" to 3, "Kiswahili" to 3, "Mathematics" to 5,
+                "Environmental Activities" to 5, "Religious Education" to 3,
+                "Creative Arts & Movement" to 8
+            )[subject]
+            "Grade 4", "Grade 5", "Grade 6" -> mapOf(
+                "English" to 4, "Kiswahili" to 4, "Mathematics" to 5,
+                "Science & Technology" to 4, "Religious Education" to 3,
+                "Creative Arts & Movement" to 8
+            )[subject]
+            "Grade 7", "Grade 8", "Grade 9" -> mapOf(
+                "English" to 5, "Kiswahili" to 4, "Mathematics" to 5,
+                "Integrated Science" to 4, "Social Studies" to 3,
+                "Agriculture" to 3, "Pre-Technical Studies" to 4,
+                "Religious Education" to 3
+            )[subject]
+            else -> null
+        }
+    }
 
     enum class TimetableTier {
         LOWER,          // PP1, PP2, Grade 1, Grade 2, Grade 3
