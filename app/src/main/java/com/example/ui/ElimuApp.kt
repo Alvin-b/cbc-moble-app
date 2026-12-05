@@ -490,9 +490,6 @@ private fun ElimuNavHost(
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
                 onSelectSubject = viewModel::selectSchemeSubject,
-                onUpdateForm = viewModel::updateSchemeForm,
-                onPickCurriculum = viewModel::pickSchemeCurriculum,
-                onAddScheme = viewModel::addScheme,
                 onGenerateSchemes = viewModel::generateSchemes,
                 onPlanFromScheme = { scheme ->
                     viewModel.preparePlanFromScheme(scheme)

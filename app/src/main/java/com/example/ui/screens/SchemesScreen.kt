@@ -31,7 +31,6 @@ import com.example.data.CurriculumData
 import com.example.data.CurriculumItem
 import com.example.data.ElimuUtils
 import com.example.data.SchemeEntry
-import com.example.data.SchemeFormState
 import com.example.ui.ElimuUiState
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.ElimuAccordionCard
@@ -43,7 +42,6 @@ import com.example.ui.components.ElimuPageHeader
 import com.example.ui.components.ElimuPrimaryButton
 import com.example.ui.components.ElimuSchoolHeaderCard
 import com.example.ui.components.ElimuSectionTitle
-import com.example.ui.components.ElimuTextField
 import com.example.ui.theme.ElimuTheme
 
 @Composable
@@ -53,17 +51,13 @@ fun SchemesScreen(
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
     onSelectSubject: (String) -> Unit,
-    onUpdateForm: ((SchemeFormState) -> SchemeFormState) -> Unit,
-    onPickCurriculum: (String) -> Unit,
-    onAddScheme: () -> Unit,
     onGenerateSchemes: (Set<Int>, Int, Int, Int, Int) -> Unit,
     onPlanFromScheme: (SchemeEntry) -> Unit,
     onDeleteScheme: (String) -> Unit
 ) {
     val c = ElimuTheme.colors
-    val form = state.schemeForm
     val grade = ElimuUtils.gradeOf(state.selectedClass)
-    val subj = form.subj.ifBlank { "Mathematics" }
+    val subj = state.schemeForm.subj.ifBlank { "Mathematics" }
     val currRows = CurriculumData.curriculumFor(grade, subj).sortedWith(
         compareBy<CurriculumItem> {
             it.strandNo.toDoubleOrNull() ?: Double.MAX_VALUE
@@ -78,7 +72,6 @@ fun SchemesScreen(
     val subjectOptions = CurriculumData.subjectsForClass(state.selectedClass).map { sj ->
         DropdownOption(sj.name, sj.name + if (CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()) " • curriculum" else "")
     }
-    val weekOptions = (1..13).map { DropdownOption("Week $it", "Week $it") }
     val list = state.schemes.filter { it.className == state.selectedClass && it.subject == subj }.sortedWith(compareBy({ it.weekNum }, { it.lesson }))
     val groups = currRows.groupBy { "${it.strandNo} ${it.strand}" }
     var selectedIds by remember(grade, subj) { mutableStateOf(emptySet<Int>()) }
@@ -232,22 +225,6 @@ fun SchemesScreen(
                 }
             }
 
-            ElimuCard {
-                ElimuSectionTitle("4. Add one row manually", modifier = Modifier.padding(top = 0.dp))
-                ElimuDropdownField("Week", form.week.ifBlank { "Week 1" }, weekOptions, { wk -> onUpdateForm { it.copy(week = wk) } })
-                ElimuTextField(form.lesson, { v -> onUpdateForm { it.copy(lesson = v) } }, "Lesson number", "e.g. 1")
-                if (currRows.isNotEmpty()) {
-                    ElimuDropdownField("Pick from curriculum", form.cid, listOf(DropdownOption("", "— choose a sub-strand —")) + currRows.map { DropdownOption(it.id.toString(), "${it.subStrandNo} ${it.subStrand}") }, onPickCurriculum)
-                }
-                ElimuTextField(form.strand, { v -> onUpdateForm { it.copy(strand = v) } }, "Strand")
-                ElimuTextField(form.sub, { v -> onUpdateForm { it.copy(sub = v) } }, "Sub-strand")
-                ElimuTextField(form.outcomes, { v -> onUpdateForm { it.copy(outcomes = v) } }, "Specific learning outcomes", singleLine = false, minLines = 3)
-                ElimuTextField(form.experiences, { v -> onUpdateForm { it.copy(experiences = v) } }, "Learning experiences", singleLine = false, minLines = 3)
-                ElimuTextField(form.kiq, { v -> onUpdateForm { it.copy(kiq = v) } }, "Key inquiry question", singleLine = false, minLines = 2)
-                ElimuTextField(form.resources, { v -> onUpdateForm { it.copy(resources = v) } }, "Learning resources", singleLine = false, minLines = 2)
-                ElimuTextField(form.assessment, { v -> onUpdateForm { it.copy(assessment = v) } }, "Assessment")
-                ElimuPrimaryButton("Add to scheme", onAddScheme, modifier = Modifier.fillMaxWidth(), testTag = "add_scheme_button")
-            }
             Spacer(Modifier.height(18.dp))
         }
     }
