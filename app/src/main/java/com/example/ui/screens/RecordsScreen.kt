@@ -235,6 +235,12 @@ fun RecordsScreen(
                 placeholder = "e.g. 2"
             )
 
+            ElimuTextField(
+                value = form.topic,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(topic = v) } },
+                label = "Topic"
+            )
+
             ElimuDropdownField(
                 label = "Status",
                 selectedValue = form.status.ifBlank { "Taught" },
@@ -264,6 +270,32 @@ fun RecordsScreen(
                 placeholder = "What went well, what to revisit, or why it was not taught",
                 singleLine = false,
                 minLines = 3
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ElimuTextField(
+                    value = form.classSize,
+                    onValueChange = { v -> onUpdateForm { f -> f.copy(classSize = v.filter { it.isDigit() }) } },
+                    label = "Class size",
+                    modifier = Modifier.weight(1f)
+                )
+                ElimuTextField(
+                    value = form.absences,
+                    onValueChange = { v -> onUpdateForm { f -> f.copy(absences = v) } },
+                    label = "Absences",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            ElimuTextField(
+                value = form.homework,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(homework = v) } },
+                label = "Homework / follow-up",
+                singleLine = false,
+                minLines = 2
             )
 
             Spacer(modifier = Modifier.height(12.dp))

@@ -9,25 +9,33 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.data.CurriculumData
+import com.example.data.CurriculumItem
 import com.example.data.ElimuUtils
 import com.example.data.SchemeEntry
 import com.example.data.SchemeFormState
 import com.example.ui.ElimuUiState
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.ElimuAccordionCard
+import com.example.ui.components.ElimuCard
 import com.example.ui.components.ElimuDetailLine
 import com.example.ui.components.ElimuDropdownField
 import com.example.ui.components.ElimuGhostButton
@@ -48,6 +56,7 @@ fun SchemesScreen(
     onUpdateForm: ((SchemeFormState) -> SchemeFormState) -> Unit,
     onPickCurriculum: (String) -> Unit,
     onAddScheme: () -> Unit,
+    onGenerateSchemes: (Set<Int>, Int, Int) -> Unit,
     onPlanFromScheme: (SchemeEntry) -> Unit,
     onDeleteScheme: (String) -> Unit
 ) {
@@ -57,38 +66,27 @@ fun SchemesScreen(
     val subj = form.subj.ifBlank { "Mathematics" }
     val currRows = CurriculumData.curriculumFor(grade, subj)
     val subjectOptions = CurriculumData.subjects.map { sj ->
-        val hasCurr = CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()
-        DropdownOption(sj.name, sj.name + if (hasCurr) " \u2022 curriculum" else "")
+        DropdownOption(sj.name, sj.name + if (CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()) " • curriculum" else "")
     }
     val weekOptions = (1..13).map { DropdownOption("Week $it", "Week $it") }
-    val currOptions = listOf(DropdownOption("", "\u2014 choose from curriculum \u2014")) +
-        currRows.map { r ->
-            val lessonsLabel = r.lessons?.let { " ($it lessons)" }.orEmpty()
-            DropdownOption(r.id.toString(), "${r.subStrandNo} ${r.subStrand} \u00B7 ${r.strand}$lessonsLabel")
-        }
-
-    val list = state.schemes
-        .filter { it.className == state.selectedClass && it.subject == subj }
-        .sortedBy { it.weekNum }
+    val list = state.schemes.filter { it.className == state.selectedClass && it.subject == subj }.sortedWith(compareBy({ it.weekNum }, { it.lesson }))
+    val groups = currRows.groupBy { "${it.strandNo} ${it.strand}" }.toSortedMap()
+    var selectedIds by remember(grade, subj) { mutableStateOf(emptySet<Int>()) }
+    var lessonsPerWeek by remember(grade, subj) { mutableIntStateOf(3) }
+    var startWeek by remember(grade, subj) { mutableIntStateOf(1) }
+    val totalLessons = currRows.filter { it.id in selectedIds }.sumOf { (it.lessons ?: 1).coerceIn(1, 20) }
+    val existingKeys = list.map { "${it.strand}::${it.subStrand}" }.toSet()
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(c.bg)
-            .imePadding(),
+        modifier = Modifier.fillMaxSize().background(c.bg),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
-            modifier = Modifier
-                .widthIn(max = 600.dp)
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
             ElimuPageHeader(
                 title = "Schemes of work",
-                subtitle = "${state.selectedClass} \u00B7 Term 3",
+                subtitle = "Choose the class, learning area and term, then select the strands to cover",
                 selectedClass = state.selectedClass,
                 userName = state.user.orEmpty(),
                 onSelectClass = onSelectClass,
@@ -97,45 +95,96 @@ fun SchemesScreen(
                 onBackClick = onBack
             )
 
-            ElimuDropdownField(
-                label = "Learning area",
-                selectedValue = subj,
-                options = subjectOptions,
-                onSelect = onSelectSubject,
-                testTag = "scheme_subject_dropdown"
-            )
+            ElimuCard {
+                ElimuSectionTitle(title = "1. Class, learning area and term", modifier = Modifier.padding(top = 0.dp))
+                ElimuDropdownField("Learning area", subj, subjectOptions, onSelectSubject, testTag = "scheme_subject_dropdown")
+                ElimuDropdownField("Term", "Term 3", listOf(DropdownOption("Term 3", "Term 3")), {})
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    ElimuDropdownField(
+                        label = "Lessons per week", selectedValue = lessonsPerWeek.toString(),
+                        options = (1..6).map { DropdownOption(it.toString(), it.toString()) },
+                        onSelect = { lessonsPerWeek = it.toInt() }, modifier = Modifier.weight(1f)
+                    )
+                    ElimuDropdownField(
+                        label = "Start week", selectedValue = startWeek.toString(),
+                        options = (1..13).map { DropdownOption(it.toString(), "Week $it") },
+                        onSelect = { startWeek = it.toInt() }, modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = "Lessons per week controls how selected sub-strands are spread across WK/LSN.",
+                    style = MaterialTheme.typography.labelSmall, color = c.mute, modifier = Modifier.padding(top = 8.dp)
+                )
+            }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            ElimuCard {
+                ElimuSectionTitle(title = "2. Select the strands to cover this term", modifier = Modifier.padding(top = 0.dp))
+                Text(
+                    text = "${groups.size} strand${if (groups.size == 1) "" else "s"} • ${currRows.size} sub-strand${if (currRows.size == 1) "" else "s"} for $grade $subj",
+                    style = MaterialTheme.typography.bodySmall, color = c.mute
+                )
+                Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ElimuGhostButton("Select all", { selectedIds = currRows.map { it.id }.toSet() }, modifier = Modifier.weight(1f))
+                    ElimuGhostButton("Clear", { selectedIds = emptySet() }, modifier = Modifier.weight(1f))
+                }
 
-            ElimuSchoolHeaderCard(
-                title = "Scheme of work",
-                className = state.selectedClass,
-                subject = subj,
-                teacherName = state.user.orEmpty()
-            )
+                groups.forEach { (strand, items) ->
+                    val ids = items.map { it.id }.toSet()
+                    val allSelected = ids.all { it in selectedIds }
+                    val someSelected = ids.any { it in selectedIds }
+                    ElimuCard(
+                        modifier = Modifier.padding(top = 8.dp),
+                        borderColor = if (someSelected) c.teal.copy(alpha = 0.7f) else c.line,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                            Checkbox(
+                                checked = allSelected,
+                                onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + ids else selectedIds - ids },
+                                colors = CheckboxDefaults.colors(checkedColor = c.teal, checkmarkColor = c.tealInk)
+                            )
+                            Text("Strand $strand", color = c.ink, style = MaterialTheme.typography.titleSmall)
+                            Spacer(Modifier.weight(1f))
+                            Text("${items.size} sub-strand${if (items.size == 1) "" else "s"}", color = c.mute, style = MaterialTheme.typography.labelSmall)
+                        }
+                        items.forEach { item ->
+                            CurriculumSelectionCard(
+                                item = item,
+                                checked = item.id in selectedIds,
+                                alreadyInScheme = "${item.strand}::${item.subStrand}" in existingKeys,
+                                onCheckedChange = { checked -> selectedIds = if (checked) selectedIds + item.id else selectedIds - item.id }
+                            )
+                        }
+                    }
+                }
 
+                ElimuCard(
+                    modifier = Modifier.padding(top = 12.dp),
+                    borderColor = c.teal.copy(alpha = 0.45f)
+                ) {
+                    Text("${selectedIds.size} sub-strands selected • $totalLessons lessons", color = c.ink, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    ElimuPrimaryButton(
+                        text = "Generate scheme of work",
+                        onClick = { onGenerateSchemes(selectedIds, lessonsPerWeek, startWeek) },
+                        modifier = Modifier.fillMaxWidth(), testTag = "generate_scheme_button"
+                    )
+                }
+            }
+
+            ElimuSchoolHeaderCard("Scheme of work", state.selectedClass, subj, state.user.orEmpty())
             Text(
-                text = if (state.backendConnected) "Synced with school workspace" else "Offline draft — connect to sync with the main site",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (state.backendConnected) c.teal else c.mute,
+                text = if (state.backendConnected) "Synced with school workspace" else "Testing mode • local scheme draft",
+                style = MaterialTheme.typography.labelSmall, color = if (state.backendConnected) c.teal else c.mute,
                 modifier = Modifier.padding(top = 8.dp)
             )
-
-            ElimuSectionTitle(title = "Weekly plan (${list.size})")
-
+            ElimuSectionTitle("3. ${state.selectedClass} $subj schemes of work · Term 3")
             if (list.isEmpty()) {
-                Text(
-                    text = "No weeks added yet.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.mute
-                )
+                Text("Nothing in this scheme yet. Select curriculum sub-strands above or add one row manually.", color = c.mute, style = MaterialTheme.typography.bodySmall)
             } else {
                 list.forEach { entry ->
-                    val lessonBit = if (entry.lesson.isNotBlank()) " \u00B7 Lesson ${entry.lesson}" else ""
-                    ElimuAccordionCard(
-                        title = "${entry.week}$lessonBit \u00B7 ${entry.subStrand.ifBlank { "Untitled" }}",
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    ) {
+                    val lessonBit = if (entry.lesson.isNotBlank()) " · Lesson ${entry.lesson}" else ""
+                    ElimuAccordionCard("${entry.week}$lessonBit · ${entry.subStrand.ifBlank { "Untitled" }}", modifier = Modifier.padding(bottom = 8.dp)) {
                         ElimuDetailLine("Strand", entry.strand)
                         ElimuDetailLine("Sub-strand", entry.subStrand)
                         ElimuDetailLine("Specific learning outcomes", entry.outcomes)
@@ -143,117 +192,53 @@ fun SchemesScreen(
                         ElimuDetailLine("Key inquiry question", entry.kiq)
                         ElimuDetailLine("Learning resources", entry.resources)
                         ElimuDetailLine("Assessment", entry.assessment)
-
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            ElimuGhostButton(
-                                text = "Plan this lesson",
-                                onClick = { onPlanFromScheme(entry) }
-                            )
-                            ElimuGhostButton(
-                                text = "Remove",
-                                onClick = { onDeleteScheme(entry.id) }
-                            )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            ElimuGhostButton("Plan this lesson", { onPlanFromScheme(entry) })
+                            ElimuGhostButton("Remove", { onDeleteScheme(entry.id) })
                         }
                     }
                 }
             }
 
-            ElimuSectionTitle(title = "Add to scheme")
-
-            Text(
-                text = if (currRows.isNotEmpty()) {
-                    "${currRows.size} curriculum sub-strands available for $grade $subj."
-                } else {
-                    "No KICD curriculum data loaded yet for $grade $subj. Type the details yourself."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = c.mute
-            )
-
-            ElimuDropdownField(
-                label = "Week",
-                selectedValue = form.week.ifBlank { "Week 1" },
-                options = weekOptions,
-                onSelect = { wk -> onUpdateForm { f -> f.copy(week = wk) } }
-            )
-
-            ElimuTextField(
-                value = form.lesson,
-                onValueChange = { v -> onUpdateForm { f -> f.copy(lesson = v) } },
-                label = "Lesson number(s)",
-                placeholder = "e.g. 1\u20133"
-            )
-
-            if (currRows.isNotEmpty()) {
-                ElimuDropdownField(
-                    label = "Pick from curriculum",
-                    selectedValue = form.cid,
-                    options = currOptions,
-                    onSelect = onPickCurriculum,
-                    testTag = "scheme_curriculum_dropdown"
-                )
+            ElimuCard {
+                ElimuSectionTitle("4. Add one row manually", modifier = Modifier.padding(top = 0.dp))
+                ElimuDropdownField("Week", form.week.ifBlank { "Week 1" }, weekOptions, { wk -> onUpdateForm { it.copy(week = wk) } })
+                ElimuTextField(form.lesson, { v -> onUpdateForm { it.copy(lesson = v) } }, "Lesson number", "e.g. 1")
+                if (currRows.isNotEmpty()) {
+                    ElimuDropdownField("Pick from curriculum", form.cid, listOf(DropdownOption("", "— choose a sub-strand —")) + currRows.map { DropdownOption(it.id.toString(), "${it.subStrandNo} ${it.subStrand}") }, onPickCurriculum)
+                }
+                ElimuTextField(form.strand, { v -> onUpdateForm { it.copy(strand = v) } }, "Strand")
+                ElimuTextField(form.sub, { v -> onUpdateForm { it.copy(sub = v) } }, "Sub-strand")
+                ElimuTextField(form.outcomes, { v -> onUpdateForm { it.copy(outcomes = v) } }, "Specific learning outcomes", singleLine = false, minLines = 3)
+                ElimuTextField(form.experiences, { v -> onUpdateForm { it.copy(experiences = v) } }, "Learning experiences", singleLine = false, minLines = 3)
+                ElimuTextField(form.kiq, { v -> onUpdateForm { it.copy(kiq = v) } }, "Key inquiry question", singleLine = false, minLines = 2)
+                ElimuTextField(form.resources, { v -> onUpdateForm { it.copy(resources = v) } }, "Learning resources", singleLine = false, minLines = 2)
+                ElimuTextField(form.assessment, { v -> onUpdateForm { it.copy(assessment = v) } }, "Assessment")
+                ElimuPrimaryButton("Add to scheme", onAddScheme, modifier = Modifier.fillMaxWidth(), testTag = "add_scheme_button")
             }
+            Spacer(Modifier.height(18.dp))
+        }
+    }
+}
 
-            ElimuTextField(
-                value = form.strand,
-                onValueChange = { v -> onUpdateForm { f -> f.copy(strand = v) } },
-                label = "Strand"
-            )
-            ElimuTextField(
-                value = form.sub,
-                onValueChange = { v -> onUpdateForm { f -> f.copy(sub = v) } },
-                label = "Sub-strand"
-            )
-            ElimuTextField(
-                value = form.outcomes,
-                onValueChange = { v -> onUpdateForm { f -> f.copy(outcomes = v) } },
-                label = "Specific learning outcomes",
-                singleLine = false,
-                minLines = 3
-            )
-            ElimuTextField(
-                value = form.experiences,
-                onValueChange = { v -> onUpdateForm { f -> f.copy(experiences = v) } },
-                label = "Learning experiences",
-                singleLine = false,
-                minLines = 3
-            )
-            ElimuTextField(
-                value = form.kiq,
-                onValueChange = { v -> onUpdateForm { f -> f.copy(kiq = v) } },
-                label = "Key inquiry question",
-                singleLine = false,
-                minLines = 2
-            )
-            ElimuTextField(
-                value = form.resources,
-                onValueChange = { v -> onUpdateForm { f -> f.copy(resources = v) } },
-                label = "Learning resources",
-                placeholder = "e.g. charts, real objects, digital devices",
-                singleLine = false,
-                minLines = 2
-            )
-            ElimuTextField(
-                value = form.assessment,
-                onValueChange = { v -> onUpdateForm { f -> f.copy(assessment = v) } },
-                label = "Assessment",
-                placeholder = "e.g. oral questions, observation"
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            ElimuPrimaryButton(
-                text = "Add to scheme",
-                onClick = onAddScheme,
-                modifier = Modifier.fillMaxWidth(),
-                testTag = "add_scheme_button"
-            )
-
-            Spacer(modifier = Modifier.height(18.dp))
+@Composable
+private fun CurriculumSelectionCard(item: CurriculumItem, checked: Boolean, alreadyInScheme: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val c = ElimuTheme.colors
+    ElimuCard(
+        modifier = Modifier.padding(top = 6.dp),
+        borderColor = if (checked) c.teal.copy(alpha = 0.7f) else c.line,
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth()) {
+            Checkbox(checked = checked, onCheckedChange = onCheckedChange, colors = CheckboxDefaults.colors(checkedColor = c.teal, checkmarkColor = c.tealInk))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(item.subStrand, color = c.ink, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    text = "${(item.lessons ?: 1).coerceIn(1, 20)} lessons suggested${if (alreadyInScheme) " · already in scheme" else ""}",
+                    color = if (alreadyInScheme) c.warn else c.mute, style = MaterialTheme.typography.labelSmall
+                )
+                if (item.outcomes.isNotEmpty()) Text(item.outcomes.take(2).joinToString("; "), color = c.mute, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
         }
     }
 }

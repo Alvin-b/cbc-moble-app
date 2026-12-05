@@ -112,7 +112,11 @@ data class LessonPlanEntry(
     val summary: String,
     val extendedActivities: String,
     val assessment: String,
-    val reflection: String
+    val reflection: String,
+    val schemeId: String = "",
+    val term: String = "Term 3",
+    val weekNum: Int = 0,
+    val lessonNum: Int = 0
 )
 
 data class RecordOfWorkEntry(
@@ -127,7 +131,14 @@ data class RecordOfWorkEntry(
     val strand: String,
     val work: String,
     val reflect: String,
-    val signed: String
+    val signed: String,
+    val schemeId: String = "",
+    val lessonPlanId: String = "",
+    val topic: String = "",
+    val subStrand: String = "",
+    val classSize: String = "",
+    val absences: String = "",
+    val homework: String = ""
 )
 
 data class SchemeFormState(
@@ -167,19 +178,31 @@ data class PlanFormState(
     val summary: String = "",
     val ext: String = "",
     val assess: String = "",
-    val reflect: String = ""
+    val reflect: String = "",
+    val schemeId: String = "",
+    val term: String = "Term 3",
+    val weekNum: Int = 0,
+    val lessonNum: Int = 0
 )
 
 data class RecordFormState(
     val subj: String = "",
     val from: String = "",
     val week: String = "Week 1",
+    val weekNum: Int = 0,
     val date: String = "",
     val lesson: String = "",
     val status: String = "Taught",
     val strand: String = "",
     val work: String = "",
-    val reflect: String = ""
+    val reflect: String = "",
+    val schemeId: String = "",
+    val lessonPlanId: String = "",
+    val topic: String = "",
+    val subStrand: String = "",
+    val classSize: String = "",
+    val absences: String = "",
+    val homework: String = ""
 )
 
 object ElimuUtils {

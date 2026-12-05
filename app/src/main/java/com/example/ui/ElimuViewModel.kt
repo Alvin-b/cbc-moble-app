@@ -489,6 +489,58 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun generateSchemes(selectedIds: Set<Int>, lessonsPerWeek: Int, startWeek: Int) {
+        val s = _uiState.value
+        val subject = s.schemeForm.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
+        val grade = ElimuUtils.gradeOf(s.selectedClass)
+        val selected = CurriculumData.curriculum
+            .filter { it.id in selectedIds && it.grade == grade && it.subject == subject }
+        if (selected.isEmpty()) {
+            showToast("Select at least one strand or sub-strand first")
+            return
+        }
+        val existing = s.schemes.filter { it.className == s.selectedClass && it.subject == subject }
+        val existingKeys = existing.map { "${it.strand}::${it.subStrand}" }.toSet()
+        val candidates = selected.filterNot { "${it.strand}::${it.subStrand}" in existingKeys }
+        if (candidates.isEmpty()) {
+            showToast("The selected sub-strands are already in this scheme")
+            return
+        }
+        val usedSlots = existing.map { it.weekNum to (it.lesson.toIntOrNull() ?: 1) }.toMutableSet()
+        var week = startWeek.coerceIn(1, 40)
+        var lesson = 1
+        val generated = mutableListOf<SchemeEntry>()
+        var overflow = false
+        candidates.forEach { item ->
+            repeat((item.lessons ?: 1).coerceIn(1, 20)) {
+                while ((week to lesson) in usedSlots && week <= 40) {
+                    lesson += 1
+                    if (lesson > lessonsPerWeek.coerceIn(1, 6)) { lesson = 1; week += 1 }
+                }
+                if (week > 40) { overflow = true; return@repeat }
+                generated += SchemeEntry(
+                    id = UUID.randomUUID().toString(), className = s.selectedClass, subject = subject,
+                    week = "Week $week", weekNum = week, lesson = lesson.toString(),
+                    strand = "${item.strandNo} ${item.strand}",
+                    subStrand = "${item.subStrandNo} ${item.subStrand}",
+                    outcomes = item.outcomes.mapIndexed { i, value -> "${('a' + i)}) $value" }.joinToString("\n"),
+                    experiences = item.experiences.joinToString("\n") { "• $it" },
+                    kiq = item.kiq, resources = "", assessment = "", curriculumId = item.id
+                )
+                usedSlots += week to lesson
+                lesson += 1
+                if (lesson > lessonsPerWeek.coerceIn(1, 6)) { lesson = 1; week += 1 }
+            }
+        }
+        if (generated.isEmpty()) {
+            showToast("No free weeks left from the selected start week")
+            return
+        }
+        _uiState.update { it.copy(schemes = it.schemes + generated) }
+        persistCurrentState()
+        showToast("${generated.size} lesson${if (generated.size == 1) "" else "s"} added${if (overflow) " · some content did not fit" else ""}")
+    }
+
     private fun refreshRemoteSchemes() {
         val client = backend ?: return
         val s = _uiState.value
@@ -526,6 +578,10 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     subj = scheme.subject,
                     from = scheme.id,
                     date = ElimuUtils.todayIso(),
+                    schemeId = scheme.id,
+                    term = "Term 3",
+                    weekNum = scheme.weekNum,
+                    lessonNum = scheme.lesson.toIntOrNull() ?: 1,
                     strand = scheme.strand,
                     sub = scheme.subStrand,
                     outcomes = scheme.outcomes,
@@ -617,7 +673,11 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             summary = f.summary.trim(),
             extendedActivities = f.ext.trim(),
             assessment = f.assess.trim(),
-            reflection = f.reflect.trim()
+            reflection = f.reflect.trim(),
+            schemeId = f.from,
+            term = "Term 3",
+            weekNum = f.weekNum,
+            lessonNum = f.lessonNum
         )
         _uiState.update {
             it.copy(
@@ -644,6 +704,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     week = "Week 1",
                     date = ElimuUtils.todayIso(),
                     status = "Taught",
+                    schemeId = plan.schemeId,
+                    lessonPlanId = plan.id,
+                    topic = plan.subStrand.ifBlank { plan.strand },
+                    subStrand = plan.subStrand,
+                    weekNum = plan.weekNum,
+                    lesson = plan.lessonNum.toString(),
                     strand = strandJoined,
                     work = if (plan.subStrand.isNotBlank()) "Covered ${plan.subStrand}." else "",
                     reflect = plan.reflection
@@ -700,7 +766,14 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             strand = f.strand.trim(),
             work = f.work.trim(),
             reflect = f.reflect.trim(),
-            signed = ""
+            signed = "",
+            schemeId = f.schemeId,
+            lessonPlanId = f.lessonPlanId,
+            topic = f.topic.ifBlank { f.subStrand.ifBlank { f.work } },
+            subStrand = f.subStrand,
+            classSize = f.classSize,
+            absences = f.absences,
+            homework = f.homework
         )
         _uiState.update {
             it.copy(

@@ -155,6 +155,10 @@ class ElimuRepository(private val context: Context) {
                     put("extendedActivities", p.extendedActivities)
                     put("assessment", p.assessment)
                     put("reflection", p.reflection)
+                    put("schemeId", p.schemeId)
+                    put("term", p.term)
+                    put("weekNum", p.weekNum)
+                    put("lessonNum", p.lessonNum)
                 }
             )
         }
@@ -176,6 +180,13 @@ class ElimuRepository(private val context: Context) {
                     put("work", r.work)
                     put("reflect", r.reflect)
                     put("signed", r.signed)
+                    put("schemeId", r.schemeId)
+                    put("lessonPlanId", r.lessonPlanId)
+                    put("topic", r.topic)
+                    put("subStrand", r.subStrand)
+                    put("classSize", r.classSize)
+                    put("absences", r.absences)
+                    put("homework", r.homework)
                 }
             )
         }
@@ -349,7 +360,11 @@ class ElimuRepository(private val context: Context) {
                         summary = p.optString("summary"),
                         extendedActivities = p.optString("extendedActivities"),
                         assessment = p.optString("assessment"),
-                        reflection = p.optString("reflection")
+                        reflection = p.optString("reflection"),
+                        schemeId = p.optString("schemeId"),
+                        term = p.optString("term", "Term 3"),
+                        weekNum = p.optInt("weekNum"),
+                        lessonNum = p.optInt("lessonNum")
                     )
                 )
             }
@@ -373,7 +388,14 @@ class ElimuRepository(private val context: Context) {
                         strand = r.optString("strand"),
                         work = r.optString("work"),
                         reflect = r.optString("reflect"),
-                        signed = r.optString("signed")
+                        signed = r.optString("signed"),
+                        schemeId = r.optString("schemeId"),
+                        lessonPlanId = r.optString("lessonPlanId"),
+                        topic = r.optString("topic"),
+                        subStrand = r.optString("subStrand"),
+                        classSize = r.optString("classSize"),
+                        absences = r.optString("absences"),
+                        homework = r.optString("homework")
                     )
                 )
             }
