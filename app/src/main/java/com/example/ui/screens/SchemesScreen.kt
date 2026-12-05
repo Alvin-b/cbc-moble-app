@@ -68,7 +68,11 @@ fun SchemesScreen(
         compareBy<CurriculumItem> {
             it.strandNo.toDoubleOrNull() ?: Double.MAX_VALUE
         }.thenBy {
+            it.strand
+        }.thenBy {
             it.subStrandNo.toDoubleOrNull() ?: Double.MAX_VALUE
+        }.thenBy {
+            it.subStrand
         }.thenBy { it.id }
     )
     val subjectOptions = CurriculumData.subjectsForClass(state.selectedClass).map { sj ->

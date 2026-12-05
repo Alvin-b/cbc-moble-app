@@ -1345,10 +1345,67 @@ object CurriculumData {
         }
     }
 
+    private fun curriculumSubjectId(grade: String, subject: String): String? = when (curriculumGrade(grade)) {
+        "PP1", "PP2" -> when (subject.trim()) {
+            "Language Activities" -> "lang_pp"
+            "Mathematical Activities", "Mathematics" -> "math_pp"
+            "Environmental Activities" -> "env_pp"
+            "Psychomotor & Creative Activities", "Creative Arts" -> "crt_p"
+            "Religious Education Activities", "Christian Religious Education" -> "rel_p"
+            else -> null
+        }
+        "Grade 1", "Grade 2", "Grade 3" -> when (subject.trim()) {
+            "English" -> "eng_p"
+            "Kiswahili" -> "kis_p"
+            "Mathematics" -> "math_p"
+            "Environmental Activities" -> "env_p"
+            "Religious Education" -> "rel_p"
+            "Creative Arts & Movement" -> "crt_p"
+            else -> null
+        }
+        "Grade 4", "Grade 5", "Grade 6" -> when (subject.trim()) {
+            "English" -> "eng_p"
+            "Kiswahili" -> "kis_p"
+            "Mathematics" -> "math_p"
+            "Science & Technology" -> "env_p"
+            "Religious Education" -> "rel_p"
+            "Creative Arts & Movement" -> "crt_p"
+            else -> null
+        }
+        "Grade 7", "Grade 8", "Grade 9" -> when (subject.trim()) {
+            "English" -> "eng"
+            "Kiswahili" -> "kis"
+            "Mathematics" -> "math"
+            "Integrated Science" -> "isci"
+            "Social Studies" -> "sost"
+            "Agriculture" -> "agri"
+            "Pre-Technical Studies" -> "ptech"
+            "Creative Arts & Sports" -> "arts"
+            "Religious Education" -> "reled"
+            else -> null
+        }
+        else -> null
+    }
+
     fun curriculumFor(grade: String, subject: String): List<CurriculumItem> {
         val g = curriculumGrade(grade)
         val s = curriculumSubject(g, subject)
-        return (curriculum + PrePrimaryCurriculum.items).filter { it.grade == g && it.subject == s }
+        val local = (curriculum + PrePrimaryCurriculum.items).filter { it.grade == g && it.subject == s }
+        val subjectId = curriculumSubjectId(g, subject)
+        val bundled = subjectId?.let { id ->
+            KicdCurriculumBundle.items.filter { curriculumGrade(it.grade) == g && it.subject == id }
+        }.orEmpty()
+        val source = if (bundled.isNotEmpty()) bundled else local
+        return source
+            .filter { it.outcomes.isNotEmpty() && it.experiences.isNotEmpty() }
+            .groupBy { "${it.strand.trim().lowercase()}::${it.subStrand.trim().lowercase()}" }
+            .values
+            .map { records ->
+                records.maxWithOrNull(
+                    compareBy<CurriculumItem> { it.outcomes.size + it.experiences.size }
+                        .thenBy { it.kiq.length }
+                ) ?: records.first()
+            }
     }
 
     fun seedAttendance(): Map<String, AttendanceStatus> {

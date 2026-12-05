@@ -499,7 +499,11 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 compareBy<CurriculumItem> {
                     it.strandNo.toDoubleOrNull() ?: Double.MAX_VALUE
                 }.thenBy {
+                    it.strand
+                }.thenBy {
                     it.subStrandNo.toDoubleOrNull() ?: Double.MAX_VALUE
+                }.thenBy {
+                    it.subStrand
                 }.thenBy { it.id }
             )
         if (selected.isEmpty()) {
