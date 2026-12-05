@@ -50,7 +50,7 @@ fun EvidenceScreen(
     onAddEvidence: (Int, String, String, String, String, String, String, String, String, String, String) -> Boolean
 ) {
     val c = ElimuTheme.colors
-    val learners = CurriculumData.learnersByClass[state.selectedClass].orEmpty()
+    val learners = state.learnersForClass(state.selectedClass)
     var selectedLearnerIdx by remember(state.selectedClass) { mutableIntStateOf(0) }
     var learningArea by remember { mutableStateOf("") }
     var activity by remember { mutableStateOf("") }
@@ -77,7 +77,7 @@ fun EvidenceScreen(
                 backLabel = "Services",
                 onBackClick = onBack
             )
-            ElimuDropdownField("Learner", selectedLearnerIdx.toString(), learners.mapIndexed { idx, name -> DropdownOption(idx.toString(), name) }, { selectedLearnerIdx = it.toIntOrNull() ?: 0 }, "evidence_learner")
+            ElimuDropdownField("Learner", selectedLearnerIdx.toString(), learners.mapIndexed { idx, learner -> DropdownOption(idx.toString(), learner.name) }, { selectedLearnerIdx = it.toIntOrNull() ?: 0 }, "evidence_learner")
             ElimuTextField(learningArea, { learningArea = it }, "Learning area", "e.g. Integrated Science")
             ElimuTextField(activity, { activity = it }, "Activity / context", "e.g. Group investigation", singleLine = false, minLines = 2)
             ElimuDropdownField("Evidence tool", tool, tools.map { DropdownOption(it, it) }, { tool = it })

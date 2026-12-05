@@ -70,7 +70,7 @@ fun ReportsScreen(
 ) {
     val c = ElimuTheme.colors
     var selectedLearnerIndex by remember(state.selectedClass) { mutableStateOf<Int?>(null) }
-    val learners = CurriculumData.learnersByClass[state.selectedClass].orEmpty()
+    val learners = state.learnersForClass(state.selectedClass)
 
     if (selectedLearnerIndex != null) {
         BackHandler { selectedLearnerIndex = null }
@@ -117,7 +117,8 @@ fun ReportsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    learners.forEachIndexed { idx, name ->
+                    learners.forEachIndexed { idx, learner ->
+                        val name = learner.name
                         val summary = reportCardFor(idx)
                         ElimuCard(
                             modifier = Modifier
@@ -168,9 +169,9 @@ fun ReportsScreen(
                 }
             }
         } else {
-            val learnerName = learners[learnerIdx]
+            val learnerName = learners[learnerIdx].name
             val summary = reportCardFor(learnerIdx)
-            val learnerKey = ElimuUtils.learnerKey(state.selectedClass, learnerIdx)
+            val learnerKey = ElimuUtils.learnerKey(state.selectedClass, learners[learnerIdx].id)
             val savedComment = state.reportComments[learnerKey]
                 ?: ElimuUtils.defaultLevelComment(summary.overallLevel)
             var commentText by remember(learnerKey) { mutableStateOf(savedComment) }

@@ -2,4 +2,6 @@
 <full-backup-content>
     <!-- Keystore encryption keys are device-bound and must never be backed up separately. -->
     <exclude domain="sharedpref" path="elimu_secure_session.xml" />
+    <!-- Teacher/student records are device-bound encrypted state, not transferable backup data. -->
+    <exclude domain="file" path="datastore/" />
 </full-backup-content>

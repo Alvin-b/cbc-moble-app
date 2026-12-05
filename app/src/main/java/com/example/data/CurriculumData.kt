@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.BuildConfig
 import java.util.Calendar
 
 object CurriculumData {
@@ -267,6 +268,10 @@ object CurriculumData {
         "THU" to listOf("LANGUAGE ACTIVITIES", "MATHEMATICAL ACTIVITIES", "ENVIRONMENTAL ACTIVITIES", "PSYCHOMOTOR & CREATIVE", "MATHEMATICAL ACTIVITIES", "CREATIVE ACTIVITIES"),
         "FRI" to listOf("PPI", "MATHEMATICAL ACTIVITIES", "LANGUAGE ACTIVITIES", "ENVIRONMENTAL ACTIVITIES", "PSYCHOMOTOR & CREATIVE", "RELIGIOUS ACTIVITIES")
     )
+
+    /** Bundled names are prototype fixtures, never a production class roster. */
+    fun learnersForClass(className: String): List<String> =
+        if (BuildConfig.DEBUG) learnersByClass[className].orEmpty() else emptyList()
 
     private val lowerPrimarySampleSchedule: Map<String, List<String>> = mapOf(
         "MON" to listOf("MATHEMATICAL ACTIVITIES", "ENGLISH LANGUAGE", "KISWAHILI LANGUAGE", "ENVIRONMENTAL ACTIVITIES", "LITERACY ACTIVITIES", "CREATIVE ACTIVITIES"),

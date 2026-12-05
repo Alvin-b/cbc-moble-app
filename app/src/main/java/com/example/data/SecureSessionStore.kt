@@ -28,6 +28,7 @@ class SecureSessionStore(context: Context) {
             .put("baseUrl", session.baseUrl)
             .put("expiresAtMillis", session.expiresAtMillis)
             .put("userName", session.userName)
+            .put("staffId", session.staffId)
             .toString()
             .toByteArray(StandardCharsets.UTF_8)
         try {
@@ -63,7 +64,8 @@ class SecureSessionStore(context: Context) {
                 token = json.optString("token"),
                 baseUrl = json.optString("baseUrl"),
                 expiresAtMillis = json.optLong("expiresAtMillis"),
-                userName = json.optString("userName")
+                userName = json.optString("userName"),
+                staffId = json.optString("staffId")
             )
             require(session.token.isNotBlank() && session.baseUrl.isNotBlank() && session.expiresAtMillis > 0) {
                 "Stored session is incomplete"
@@ -146,5 +148,6 @@ data class StoredTeacherSession(
     val token: String,
     val baseUrl: String,
     val expiresAtMillis: Long,
-    val userName: String
+    val userName: String,
+    val staffId: String = ""
 )

@@ -9,6 +9,9 @@ import com.example.data.CurriculumData
 import com.example.data.CurriculumItem
 import com.example.data.EvidenceItem
 import com.example.data.ElimuBackendClient
+import com.example.data.BackendLearner
+import com.example.data.BackendAttendance
+import com.example.data.BackendMark
 import com.example.data.BackendHttpException
 import com.example.data.SecureSessionStore
 import com.example.data.StoredTeacherSession
@@ -55,9 +58,15 @@ data class ReportCardSummary(
 data class ElimuUiState(
     val isLoaded: Boolean = false,
     val user: String? = null,
+    val accountId: String? = null,
     val backendUrl: String = "",
     val backendConnected: Boolean = false,
+    val offlineMode: Boolean = false,
     val serverStreams: List<String> = emptyList(),
+    val teacherServices: Set<String> = emptySet(),
+    val serverLearners: List<BackendLearner> = emptyList(),
+    val rosterLoading: Boolean = false,
+    val rosterError: String = "",
     val isSigningIn: Boolean = false,
     val selectedClass: String = "Grade 7 Eta",
     val selectedSubjectCode: String = CurriculumData.subjects.first().code,
@@ -83,7 +92,13 @@ data class ElimuUiState(
     val recordForm: RecordFormState = RecordFormState(date = ElimuUtils.todayIso(), status = "Taught"),
     val loginError: String = "",
     val toastMessage: String? = null
-)
+) {
+    fun learnersForClass(className: String): List<BackendLearner> =
+        if (backendConnected || offlineMode) serverLearners.filter { it.stream == className }
+        else if (BuildConfig.DEBUG) CurriculumData.learnersForClass(className).mapIndexed { index, name ->
+            BackendLearner("debug:$className:$index", name, className, ElimuUtils.gradeOf(className))
+        } else emptyList()
+}
 
 class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ElimuRepository(application.applicationContext)
@@ -103,11 +118,14 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     isLoaded = false,
-                    // Local prototype identities must never authorize a release build,
-                    // including when state was persisted by an earlier debug install.
                     user = loaded.user.takeIf { BuildConfig.DEBUG },
+                    accountId = loaded.accountId,
                     backendUrl = loaded.backendUrl,
                     backendConnected = false,
+                    offlineMode = false,
+                    serverStreams = loaded.serverStreams,
+                    teacherServices = loaded.teacherServices,
+                    serverLearners = loaded.serverLearners,
                     selectedClass = loaded.selectedClass,
                     selectedSubjectCode = loaded.selectedSubjectCode,
                     themeMode = loaded.themeMode,
@@ -131,11 +149,11 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             }
             sessionToken = null
             backend = null
-            restoreTeacherSession()
+            restoreTeacherSession(loaded)
         }
     }
 
-    private suspend fun restoreTeacherSession() {
+    private suspend fun restoreTeacherSession(cached: PersistedAppState) {
         val stored = try {
             secureSessionStore.load()
         } catch (_: Exception) {
@@ -162,11 +180,35 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             installSession(client, session, stored.baseUrl)
             _uiState.update { it.copy(isLoaded = true, isSigningIn = false) }
             persistCurrentState()
+            refreshTeacherRecords()
             refreshRemoteSchemes()
         } catch (error: Exception) {
             val rejected = error is BackendHttpException && error.statusCode in setOf(401, 403)
             val invalidStoredGrant = error !is IOException && !rejected
             if (rejected || invalidStoredGrant) secureSessionStore.clear()
+            val canRestoreOffline = error is IOException &&
+                stored.expiresAtMillis > System.currentTimeMillis() &&
+                !stored.staffId.isBlank() && stored.staffId == cached.accountId &&
+                !cached.user.isNullOrBlank() && cached.serverStreams.isNotEmpty()
+            if (canRestoreOffline) {
+                _uiState.update {
+                    it.copy(
+                        isLoaded = true,
+                        isSigningIn = false,
+                        user = cached.user,
+                        accountId = cached.accountId,
+                        backendUrl = stored.baseUrl,
+                        backendConnected = false,
+                        offlineMode = true,
+                        serverStreams = cached.serverStreams,
+                        teacherServices = cached.teacherServices,
+                        serverLearners = cached.serverLearners,
+                        rosterError = ""
+                    )
+                }
+                showToast("Offline mode — local changes are not synchronized")
+                return
+            }
             _uiState.update {
                 it.copy(
                     isLoaded = true,
@@ -185,12 +227,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         if (session.role != "teacher") {
             throw IllegalStateException("Sign in with a teacher account assigned to this school.")
         }
-        if ("schemes" !in session.services) {
-            throw IllegalStateException("This account is not assigned access to Schemes of Work.")
-        }
-        if ("kicd" !in session.services) {
-            throw IllegalStateException("Ask your school administrator to enable KICD curriculum access for this teacher account.")
-        }
+        if (session.mustChangeLogin) throw IllegalStateException("This account requires a password change. Sign in to the school website and change your password before using the mobile app.")
         if (session.streams.isEmpty()) throw IllegalStateException("No classes are assigned to this teacher account.")
     }
 
@@ -203,17 +240,32 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         client.onUnauthorized = { expireSession(client) }
         backend = client
         val fallbackName = _uiState.value.user.orEmpty()
+        val sameAccount = session.staffId.isNotBlank() && session.staffId == _uiState.value.accountId
         val selectedClass = _uiState.value.selectedClass.takeIf { it in session.streams } ?: session.streams.first()
         _uiState.update {
             it.copy(
                 user = session.userName.ifBlank { fallbackName },
+                accountId = session.staffId,
                 backendUrl = baseUrl,
                 backendConnected = true,
+                offlineMode = false,
                 serverStreams = session.streams,
+                teacherServices = session.services.toSet(),
+                serverLearners = if (sameAccount) it.serverLearners else emptyList(),
+                rosterLoading = false,
+                rosterError = "",
                 selectedClass = selectedClass,
                 schemeForm = SchemeFormState(subj = defaultCurriculumSubject(selectedClass)),
-                schemes = emptyList(),
+                attendance = if (sameAccount) it.attendance else emptyMap(),
+                marks = if (sameAccount) it.marks else emptyMap(),
+                observations = if (sameAccount) it.observations else emptyList(),
+                evidence = if (sameAccount) it.evidence else emptyList(),
+                schemes = if (sameAccount) it.schemes else emptyList(),
                 schemeDesigns = emptyList(),
+                lessonPlans = if (sameAccount) it.lessonPlans else emptyList(),
+                records = if (sameAccount) it.records else emptyList(),
+                timetable = if (sameAccount) it.timetable else emptyList(),
+                reportComments = if (sameAccount) it.reportComments else emptyMap(),
                 schemeError = "",
                 loginError = "",
                 isSigningIn = false
@@ -231,10 +283,22 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     user = null,
+                    accountId = null,
                     backendConnected = false,
+                    offlineMode = false,
                     serverStreams = emptyList(),
+                    teacherServices = emptySet(),
+                    serverLearners = emptyList(),
+                    attendance = emptyMap(),
+                    marks = emptyMap(),
+                    observations = emptyList(),
+                    evidence = emptyList(),
                     schemes = emptyList(),
                     schemeDesigns = emptyList(),
+                    lessonPlans = emptyList(),
+                    records = emptyList(),
+                    timetable = emptyList(),
+                    reportComments = emptyMap(),
                     loginError = "Your school session expired. Sign in again."
                 )
             }
@@ -246,9 +310,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val s = _uiState.value
         if (!s.isLoaded) return
         val persisted = PersistedAppState(
-            user = s.user.takeIf { BuildConfig.DEBUG && !s.backendConnected },
+            user = s.user,
+            accountId = s.accountId,
             backendUrl = s.backendUrl,
-            backendToken = null,
+            serverStreams = s.serverStreams,
+            teacherServices = s.teacherServices,
+            serverLearners = s.serverLearners,
             selectedClass = s.selectedClass,
             selectedSubjectCode = s.selectedSubjectCode,
             themeMode = s.themeMode,
@@ -307,10 +374,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                         token = session.token,
                         baseUrl = normalized,
                         expiresAtMillis = session.expiresAtMillis,
-                        userName = session.userName.ifBlank { trimmed }
+                        userName = session.userName.ifBlank { trimmed },
+                        staffId = session.staffId
                     )
                 )
                 installSession(client, session, normalized)
+                refreshTeacherRecords()
                 refreshRemoteSchemes()
             } catch (error: Exception) {
                 sessionToken = null
@@ -332,11 +401,24 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 user = null,
+                accountId = null,
                 loginError = "",
                 backendConnected = false,
+                offlineMode = false,
                 serverStreams = emptyList(),
+                teacherServices = emptySet(),
+                serverLearners = emptyList(),
+                selectedClass = "Grade 7 Eta",
+                attendance = emptyMap(),
+                marks = emptyMap(),
+                observations = emptyList(),
+                evidence = emptyList(),
                 schemeDesigns = emptyList(),
-                schemes = emptyList()
+                schemes = emptyList(),
+                lessonPlans = emptyList(),
+                records = emptyList(),
+                timetable = emptyList(),
+                reportComments = emptyMap()
             )
         }
         persistCurrentState()
@@ -352,7 +434,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectClass(className: String) {
-        if (className !in CurriculumData.learnersByClass && className !in _uiState.value.serverStreams) return
+        if (!(BuildConfig.DEBUG && className in CurriculumData.learnersByClass) && className !in _uiState.value.serverStreams) return
         val defaultSubj = defaultCurriculumSubject(className)
         _uiState.update {
             it.copy(
@@ -366,6 +448,39 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
         persistCurrentState()
         refreshRemoteSchemes()
+    }
+
+    private fun refreshTeacherRecords() {
+        val client = backend ?: return
+        val grants = _uiState.value.teacherServices
+        val rosterAllowed = grants.any { it in setOf("learners", "marks", "attendance", "observations", "reportcards", "progress") }
+        if (!rosterAllowed) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(rosterLoading = true, rosterError = "") }
+            runCatching { client.listLearners() }
+                .onSuccess { roster ->
+                    val allowed = roster.filter { it.stream in _uiState.value.serverStreams }
+                    val byId = allowed.associateBy { it.id }
+                    _uiState.update { it.copy(serverLearners = allowed, rosterLoading = false, rosterError = "") }
+                    if ("attendance" in grants) runCatching { client.listAttendance() }
+                        .onSuccess { records ->
+                            val mapped = records.filter { byId.containsKey(it.learnerId) }.associate {
+                                ElimuUtils.attKey(it.day, byId.getValue(it.learnerId).stream, it.learnerId) to it.status
+                            }
+                            _uiState.update { current -> current.copy(attendance = mapped + current.attendance) }
+                        }.onFailure { showToast("Could not load attendance: ${it.message ?: "server error"}") }
+                    if ("marks" in grants) runCatching { client.listMarks() }
+                        .onSuccess { records ->
+                            val mapped = records.filter { byId.containsKey(it.learnerId) }.associate {
+                                ElimuUtils.markKey(byId.getValue(it.learnerId).stream, it.learnerId, it.subjectId) to it.score
+                            }
+                            _uiState.update { current -> current.copy(marks = mapped + current.marks) }
+                        }.onFailure { showToast("Could not load marks: ${it.message ?: "server error"}") }
+                }
+                .onFailure { failure ->
+                    _uiState.update { it.copy(rosterLoading = false, rosterError = failure.message ?: "Could not load the school learner roster") }
+                }
+        }
     }
 
     fun selectSubjectCode(code: String) {
@@ -403,7 +518,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun notifyTimetableSaved() {
         persistCurrentState()
-        showToast("Timetable saved for ${_uiState.value.selectedClass}")
+        showToast("Timetable saved on this device; not synchronized")
     }
 
     fun resetTimetableForSelectedClass() {
@@ -415,7 +530,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistCurrentState()
-        showToast("Reset $cls timetable to default")
+        showToast("Reset $cls timetable locally; not synchronized")
     }
 
     // --- Register ---
@@ -436,24 +551,30 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun markAttendance(learnerIndex: Int, status: AttendanceStatus) {
+        if (!BuildConfig.DEBUG && "attendance" !in _uiState.value.teacherServices) { showToast("Attendance access is not enabled for this teacher account."); return }
         val today = ElimuUtils.todayIso()
-        val cls = _uiState.value.selectedClass
+        val s = _uiState.value
+        val cls = s.selectedClass
+        val learner = s.learnersForClass(cls).getOrNull(learnerIndex) ?: return
         val updated = _uiState.value.attendance.toMutableMap()
-        updated[ElimuUtils.attKey(today, cls, learnerIndex)] = status
+        updated[ElimuUtils.attKey(today, cls, learner.id)] = status
         _uiState.update { it.copy(attendance = updated) }
         persistCurrentState()
-        if (countsFor(today, cls, updated).unmarked == 0) {
-            showToast("All learners marked. Tap Save and view.")
-        }
+        if (countsFor(today, cls, updated).unmarked == 0) showToast("All learners marked. Tap Save and view.")
     }
 
     fun markAllPresent() {
+        if (!BuildConfig.DEBUG && "attendance" !in _uiState.value.teacherServices) { showToast("Attendance access is not enabled for this teacher account."); return }
         val today = ElimuUtils.todayIso()
         val cls = _uiState.value.selectedClass
-        val learners = CurriculumData.learnersByClass[cls].orEmpty()
+        val learners = _uiState.value.learnersForClass(cls)
+        if (learners.isEmpty()) {
+            showToast("No class roster is synced for this stream. Attendance is unavailable.")
+            return
+        }
         val updated = _uiState.value.attendance.toMutableMap()
-        learners.indices.forEach { idx ->
-            updated[ElimuUtils.attKey(today, cls, idx)] = AttendanceStatus.PRESENT
+        learners.forEach { learner ->
+            updated[ElimuUtils.attKey(today, cls, learner.id)] = AttendanceStatus.PRESENT
         }
         _uiState.update { it.copy(attendance = updated) }
         persistCurrentState()
@@ -462,20 +583,39 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     fun saveAttendance(): Boolean {
         val today = ElimuUtils.todayIso()
         val s = _uiState.value
+        val learners = s.learnersForClass(s.selectedClass)
+        if (!BuildConfig.DEBUG && "attendance" !in s.teacherServices) { showToast("Attendance access is not enabled for this teacher account."); return false }
+        if (learners.isEmpty()) {
+            showToast("No class roster is synced for this stream. Attendance was not saved.")
+            return false
+        }
         val c = countsFor(today, s.selectedClass, s.attendance)
         if (c.unmarked > 0) {
             showToast("${c.unmarked} learner${if (c.unmarked > 1) "s" else ""} not marked yet")
             return false
         }
-        _uiState.update {
-            it.copy(
-                registerMode = "view",
-                viewMode = "day",
-                viewDateIso = today
-            )
+        if (backend != null) {
+            val records = learners.mapNotNull { learner ->
+                s.attendance[ElimuUtils.attKey(today, s.selectedClass, learner.id)]?.let { BackendAttendance(learner.id, today, it) }
+            }
+            viewModelScope.launch {
+                runCatching { backend?.saveAttendance(records) ?: error("School session is not available.") }
+                    .onSuccess {
+                        _uiState.update { it.copy(registerMode = "view", viewMode = "day", viewDateIso = today) }
+                        showToast("Register saved: ${c.present} present, ${c.absent} absent")
+                        refreshTeacherRecords()
+                    }
+                    .onFailure {
+                        persistCurrentState()
+                        _uiState.update { it.copy(registerMode = "view", viewMode = "day", viewDateIso = today) }
+                        showToast("Attendance saved on this device only; not synchronized. Retry when online.")
+                    }
+            }
+            return false
         }
+        _uiState.update { it.copy(registerMode = "view", viewMode = "day", viewDateIso = today) }
         persistCurrentState()
-        showToast("Register saved: ${c.present} present, ${c.absent} absent")
+        showToast("Attendance saved on this device only; not synchronized.")
         return true
     }
 
@@ -484,12 +624,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         className: String = _uiState.value.selectedClass,
         attMap: Map<String, AttendanceStatus> = _uiState.value.attendance
     ): AttendanceCounts {
-        val learners = CurriculumData.learnersByClass[className].orEmpty()
+        val learners = _uiState.value.learnersForClass(className)
         var p = 0
         var a = 0
         var n = 0
-        learners.indices.forEach { i ->
-            when (attMap[ElimuUtils.attKey(dateIso, className, i)]) {
+        learners.forEach { learner ->
+            when (attMap[ElimuUtils.attKey(dateIso, className, learner.id)]) {
                 AttendanceStatus.PRESENT -> p++
                 AttendanceStatus.ABSENT -> a++
                 null -> n++
@@ -500,26 +640,45 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Marks ---
     fun updateScore(learnerIndex: Int, rawInput: String) {
+        if (!BuildConfig.DEBUG && "marks" !in _uiState.value.teacherServices) { showToast("Marks access is not enabled for this teacher account."); return }
         val s = _uiState.value
+        val learner = s.learnersForClass(s.selectedClass).getOrNull(learnerIndex) ?: return
         val parsed = if (rawInput.isBlank()) {
             null
         } else {
             rawInput.toIntOrNull()?.coerceIn(0, 100) ?: return
         }
         val updated = s.marks.toMutableMap()
-        updated[ElimuUtils.markKey(s.selectedClass, learnerIndex, s.selectedSubjectCode)] = parsed
+        updated[ElimuUtils.markKey(s.selectedClass, learner.id, s.selectedSubjectCode)] = parsed
         _uiState.update { it.copy(marks = updated) }
         persistCurrentState()
     }
 
     fun saveMarks() {
         val s = _uiState.value
-        val learners = CurriculumData.learnersByClass[s.selectedClass].orEmpty()
-        val count = learners.indices.count { i ->
-            s.marks[ElimuUtils.markKey(s.selectedClass, i, s.selectedSubjectCode)] != null
+        val learners = s.learnersForClass(s.selectedClass)
+        if (!BuildConfig.DEBUG && "marks" !in _uiState.value.teacherServices) { showToast("Marks access is not enabled for this teacher account."); return }
+        if (learners.isEmpty()) {
+            showToast("No class roster is synced for this stream. Marks were not saved.")
+            return
         }
-        persistCurrentState()
-        showToast("Marks saved for $count learners")
+        val subjectId = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.code == s.selectedSubjectCode }?.code
+        if (subjectId.isNullOrBlank()) { showToast("This learning area has no valid school-server ID."); return }
+        val records = learners.mapNotNull { learner -> s.marks[ElimuUtils.markKey(s.selectedClass, learner.id, subjectId)]?.let { BackendMark(learner.id, subjectId, it) } }
+        if (records.isEmpty()) { showToast("Enter at least one mark before saving."); return }
+        if (backend != null) {
+            viewModelScope.launch {
+                runCatching { backend?.saveMarks(records) ?: error("School session is not available.") }
+                    .onSuccess { showToast("Marks saved for ${records.size} learners"); refreshTeacherRecords() }
+                    .onFailure {
+                        persistCurrentState()
+                        showToast("Marks saved on this device only; not synchronized. Retry when online.")
+                    }
+            }
+        } else {
+            persistCurrentState()
+            showToast("Marks saved on this device only; not synchronized.")
+        }
     }
 
     // --- Observations ---
@@ -529,8 +688,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Write a note first")
             return false
         }
-        val cls = _uiState.value.selectedClass
-        val learnerName = CurriculumData.learnersByClass[cls]?.getOrNull(learnerIndex) ?: return false
+        val state = _uiState.value
+        val cls = state.selectedClass
+        val learnerName = state.learnersForClass(cls).getOrNull(learnerIndex)?.name ?: return false
         val item = ObservationItem(
             id = UUID.randomUUID().toString(),
             className = cls,
@@ -540,7 +700,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         )
         _uiState.update { it.copy(observations = listOf(item) + it.observations) }
         persistCurrentState()
-        showToast("Observation saved")
+        showToast("Observation saved on this device; not synchronized")
         return true
     }
 
@@ -557,8 +717,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         reflection: String,
         nextStep: String
     ): Boolean {
-        val cls = _uiState.value.selectedClass
-        val learnerName = CurriculumData.learnersByClass[cls]?.getOrNull(learnerIndex) ?: return false
+        val state = _uiState.value
+        val cls = state.selectedClass
+        val learnerName = state.learnersForClass(cls).getOrNull(learnerIndex)?.name ?: return false
         if (activity.trim().isEmpty() || evidence.trim().isEmpty()) {
             showToast("Add an activity and evidence first")
             return false
@@ -642,27 +803,45 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             assessment = f.assessment.trim(),
             curriculumId = f.cid.toIntOrNull()
         )
-        _uiState.update {
-            it.copy(
-                schemes = it.schemes + entry,
-                schemeForm = SchemeFormState(subj = subj)
-            )
-        }
-        persistCurrentState()
         val client = backend
         if (client != null && _uiState.value.backendConnected) {
             viewModelScope.launch {
+                _uiState.update { it.copy(schemeLoading = true, schemeError = "") }
                 runCatching {
                     val subjectId = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == subj }?.code ?: subj
                     client.saveScheme(s.selectedClass, subjectId, entry.term, entry)
                 }.onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            schemeLoading = false,
+                            schemeForm = SchemeFormState(subj = subj)
+                        )
+                    }
                     showToast("Saved to school scheme of work")
                     refreshRemoteSchemes()
+                }.onFailure { failure ->
+                    _uiState.update {
+                        it.copy(
+                            schemeLoading = false,
+                            schemeError = failure.message ?: "Could not save the shared scheme"
+                        )
+                    }
+                    showToast("Not saved. Check the connection and retry.")
                 }
-                    .onFailure { showToast("Saved offline; sync failed: ${it.message}") }
             }
         } else {
-            showToast("Added offline — connect to sync")
+            if (!BuildConfig.DEBUG) {
+                showToast("Sign in to the school website to save a shared Scheme of Work.")
+                return
+            }
+            _uiState.update {
+                it.copy(
+                    schemes = it.schemes + entry,
+                    schemeForm = SchemeFormState(subj = subj)
+                )
+            }
+            persistCurrentState()
+            showToast("Saved only on this debug test device")
         }
     }
 
@@ -698,6 +877,10 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
+        if (!BuildConfig.DEBUG) {
+            showToast("Sign in to the school website to create a shared Scheme of Work.")
+            return
+        }
         val additions = rows.map { row ->
             SchemeEntry(
                 id = "local_${UUID.randomUUID()}", className = s.selectedClass, subject = subject.name,
@@ -715,6 +898,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshRemoteSchemes() {
         val client = backend ?: return
         val s = _uiState.value
+        if ("schemes" !in s.teacherServices || "kicd" !in s.teacherServices) return
         val subject = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == s.schemeForm.subj }
             ?: CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.code == s.selectedSubjectCode }
             ?: return
@@ -761,6 +945,10 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update { it.copy(schemeLoading = false, schemeError = failure.message ?: "Could not delete scheme row") }
                     }
             }
+            return
+        }
+        if (!BuildConfig.DEBUG) {
+            showToast("Sign in to the school website to delete a shared Scheme of Work.")
             return
         }
         _uiState.update { it.copy(schemes = it.schemes.filterNot { item -> item.id == id }) }
@@ -883,7 +1071,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistCurrentState()
-        showToast("Lesson plan saved")
+        showToast("Lesson plan saved on this device; not synchronized")
     }
 
     fun deleteLessonPlan(id: String) {
@@ -979,7 +1167,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
         persistCurrentState()
-        showToast("Record saved")
+        showToast("Record saved on this device; not synchronized")
     }
 
     fun signRecord(id: String) {
@@ -1004,10 +1192,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     fun reportCardSummary(learnerIndex: Int): ReportCardSummary {
         val s = _uiState.value
         val cls = s.selectedClass
+        val learner = s.learnersForClass(cls).getOrNull(learnerIndex)
+            ?: return ReportCardSummary(emptyList(), null, "", 0, 0, 0)
         var total = 0
         var count = 0
-        val rows = CurriculumData.subjects.map { sj ->
-            val score = s.marks[ElimuUtils.markKey(cls, learnerIndex, sj.code)]
+        val rows = CurriculumData.subjectsForClass(cls).map { sj ->
+            val score = s.marks[ElimuUtils.markKey(cls, learner.id, sj.code)]
             if (score != null) {
                 total += score
                 count++
@@ -1015,7 +1205,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             sj.name to score
         }
         val avg = if (count > 0) Math.round(total.toFloat() / count) else null
-        val suffix = "|$cls|$learnerIndex"
+        val suffix = "|$cls|${learner.id}"
         var presentDays = 0
         var recordedDays = 0
         s.attendance.forEach { (k, v) ->
@@ -1037,11 +1227,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveReportComment(learnerIndex: Int, comment: String) {
         val cls = _uiState.value.selectedClass
+        val learner = _uiState.value.learnersForClass(cls).getOrNull(learnerIndex) ?: return
         val updated = _uiState.value.reportComments.toMutableMap()
-        updated[ElimuUtils.learnerKey(cls, learnerIndex)] = comment
+        updated[ElimuUtils.learnerKey(cls, learner.id)] = comment
         _uiState.update { it.copy(reportComments = updated) }
         persistCurrentState()
-        showToast("Comment saved")
+        showToast("Comment saved on this device; not synchronized")
     }
 
     private fun defaultCurriculumSubject(className: String): String {

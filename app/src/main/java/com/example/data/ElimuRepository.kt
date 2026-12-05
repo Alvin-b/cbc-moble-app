@@ -6,8 +6,13 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.BuildConfig
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,23 +20,28 @@ private val Context.elimuDataStore: DataStore<Preferences> by preferencesDataSto
 
 data class PersistedAppState(
     val user: String? = null,
+    val accountId: String? = null,
     val backendUrl: String = "",
-    val backendToken: String? = null,
+    val serverStreams: List<String> = emptyList(),
+    val teacherServices: Set<String> = emptySet(),
+    val serverLearners: List<BackendLearner> = emptyList(),
     val selectedClass: String = "Grade 7 Eta",
     val selectedSubjectCode: String = CurriculumData.subjects.first().code,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val attendance: Map<String, AttendanceStatus> = CurriculumData.seedAttendance(),
-    val marks: Map<String, Int?> = CurriculumData.seedMarks(),
+    val attendance: Map<String, AttendanceStatus> = if (BuildConfig.DEBUG) CurriculumData.seedAttendance() else emptyMap(),
+    val marks: Map<String, Int?> = if (BuildConfig.DEBUG) CurriculumData.seedMarks() else emptyMap(),
     val observations: List<ObservationItem> = emptyList(),
     val evidence: List<EvidenceItem> = emptyList(),
-    val schemes: List<SchemeEntry> = CurriculumData.seedSchemes(),
+    val schemes: List<SchemeEntry> = if (BuildConfig.DEBUG) CurriculumData.seedSchemes() else emptyList(),
     val lessonPlans: List<LessonPlanEntry> = emptyList(),
     val records: List<RecordOfWorkEntry> = emptyList(),
-    val timetable: List<TimetableEntry> = CurriculumData.seedEditableTimetable(),
+    val timetable: List<TimetableEntry> = if (BuildConfig.DEBUG) CurriculumData.seedEditableTimetable() else emptyList(),
     val reportComments: Map<String, String> = emptyMap()
 )
 
 class ElimuRepository(private val context: Context) {
+    private val stateCodec = EncryptedStateCodec(context)
+    private val saveMutex = Mutex()
 
     private object Keys {
         val STATE_JSON = stringPreferencesKey("elimu_state_v1")
@@ -40,21 +50,52 @@ class ElimuRepository(private val context: Context) {
     suspend fun loadState(): PersistedAppState {
         val prefs = context.elimuDataStore.data.first()
         val raw = prefs[Keys.STATE_JSON] ?: return PersistedAppState()
-        return runCatching { decodeState(raw) }.getOrElse { PersistedAppState() }
+        return if (raw.startsWith(EncryptedStateCodec.PREFIX)) {
+            runCatching { decodeState(withContext(Dispatchers.IO) { stateCodec.decrypt(raw) }) }
+                .getOrElse {
+                    withContext(Dispatchers.IO) { stateCodec.deleteKey() }
+                    context.elimuDataStore.edit { it.remove(Keys.STATE_JSON) }
+                    PersistedAppState()
+                }
+        } else {
+            // Migrate pre-encryption app state before exposing it to the UI. If migration fails,
+            // discard the legacy cleartext value rather than continuing to store/read it.
+            val legacy = runCatching { decodeState(raw) }.getOrNull()
+            if (legacy == null) {
+                context.elimuDataStore.edit { it.remove(Keys.STATE_JSON) }
+                PersistedAppState()
+            } else {
+                runCatching { saveState(legacy) }.fold(
+                    onSuccess = { legacy },
+                    onFailure = {
+                        context.elimuDataStore.edit { it.remove(Keys.STATE_JSON) }
+                        PersistedAppState()
+                    }
+                )
+            }
+        }
     }
 
     suspend fun saveState(state: PersistedAppState) {
-        val encoded = encodeState(state)
-        context.elimuDataStore.edit { prefs ->
-            prefs[Keys.STATE_JSON] = encoded
+        saveMutex.withLock {
+            val serialized = encodeState(state)
+            val encoded = withContext(Dispatchers.IO) { stateCodec.encrypt(serialized) }
+            context.elimuDataStore.edit { prefs ->
+                prefs[Keys.STATE_JSON] = encoded
+            }
         }
     }
 
     private fun encodeState(state: PersistedAppState): String {
         val root = JSONObject()
         if (state.user != null) root.put("user", state.user)
+        if (state.accountId != null) root.put("accountId", state.accountId)
         root.put("backendUrl", state.backendUrl)
-        if (state.backendToken != null) root.put("backendToken", state.backendToken)
+        root.put("serverStreams", JSONArray(state.serverStreams))
+        root.put("teacherServices", JSONArray(state.teacherServices.toList()))
+        root.put("serverLearners", JSONArray().apply { state.serverLearners.forEach { learner ->
+            put(JSONObject().put("id", learner.id).put("name", learner.name).put("stream", learner.stream).put("gradeLevel", learner.gradeLevel))
+        } })
         root.put("selectedClass", state.selectedClass)
         root.put("selectedSubjectCode", state.selectedSubjectCode)
         root.put("themeMode", state.themeMode.name)
@@ -219,10 +260,20 @@ class ElimuRepository(private val context: Context) {
     private fun decodeState(raw: String): PersistedAppState {
         val root = JSONObject(raw)
         val user = if (root.has("user") && !root.isNull("user")) root.getString("user") else null
+        val accountId = if (root.has("accountId") && !root.isNull("accountId")) root.getString("accountId") else null
         val backendUrl = root.optString("backendUrl", "")
-        val backendToken = if (root.has("backendToken") && !root.isNull("backendToken")) root.optString("backendToken") else null
+        val serverStreams = root.optJSONArray("serverStreams").toStringList()
+        val teacherServices = root.optJSONArray("teacherServices").toStringList().toSet()
+        val serverLearners = root.optJSONArray("serverLearners").let { arr ->
+            if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { i ->
+                val learner = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = learner.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                val name = learner.optString("name").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                BackendLearner(id, name, learner.optString("stream"), learner.optString("gradeLevel"))
+            }
+        }
         val selectedClass = root.optString("selectedClass", "Grade 7 Eta")
-            .takeIf { it in CurriculumData.learnersByClass } ?: "Grade 7 Eta"
+            .takeIf { it in CurriculumData.learnersByClass || it in serverStreams } ?: "Grade 7 Eta"
         val selectedSubjectCode = root.optString("selectedSubjectCode", "math")
         val themeMode = runCatching {
             ThemeMode.valueOf(root.optString("themeMode", ThemeMode.SYSTEM.name))
@@ -235,16 +286,18 @@ class ElimuRepository(private val context: Context) {
                 val code = attObj.optString(k)
                 AttendanceStatus.entries.firstOrNull { it.code == code }?.let { att[k] = it }
             }
-            val seededAtt = CurriculumData.seedAttendance()
-            CurriculumData.classNames.forEach { cls ->
-                val hasAnyForClass = att.keys.any { it.contains("|$cls|") }
-                if (!hasAnyForClass) {
-                    seededAtt.forEach { (k, v) ->
-                        if (k.contains("|$cls|")) att[k] = v
+            if (BuildConfig.DEBUG) {
+                val seededAtt = CurriculumData.seedAttendance()
+                CurriculumData.classNames.forEach { cls ->
+                    val hasAnyForClass = att.keys.any { it.contains("|$cls|") }
+                    if (!hasAnyForClass) {
+                        seededAtt.forEach { (k, v) ->
+                            if (k.contains("|$cls|")) att[k] = v
+                        }
                     }
                 }
             }
-        } else {
+        } else if (BuildConfig.DEBUG) {
             att.putAll(CurriculumData.seedAttendance())
         }
 
@@ -254,12 +307,14 @@ class ElimuRepository(private val context: Context) {
             marksObj.keys().forEach { k ->
                 marks[k] = if (marksObj.isNull(k)) null else marksObj.optInt(k)
             }
-            CurriculumData.seedMarks().forEach { (k, v) ->
-                if (!marks.containsKey(k)) {
-                    marks[k] = v
+            if (BuildConfig.DEBUG) {
+                CurriculumData.seedMarks().forEach { (k, v) ->
+                    if (!marks.containsKey(k)) {
+                        marks[k] = v
+                    }
                 }
             }
-        } else {
+        } else if (BuildConfig.DEBUG) {
             marks.putAll(CurriculumData.seedMarks())
         }
 
@@ -331,7 +386,7 @@ class ElimuRepository(private val context: Context) {
                     )
                 )
             }
-        } else {
+        } else if (BuildConfig.DEBUG) {
             schemes.addAll(CurriculumData.seedSchemes())
         }
 
@@ -427,21 +482,26 @@ class ElimuRepository(private val context: Context) {
                     )
                 )
             }
-            // Backfill any newly added classes
-            val seeded = CurriculumData.seedEditableTimetable()
-            CurriculumData.classNames.forEach { cls ->
-                if (timetable.none { it.className == cls }) {
-                    timetable.addAll(seeded.filter { it.className == cls })
+            // Backfill sample classes only in the local prototype.
+            if (BuildConfig.DEBUG) {
+                val seeded = CurriculumData.seedEditableTimetable()
+                CurriculumData.classNames.forEach { cls ->
+                    if (timetable.none { it.className == cls }) {
+                        timetable.addAll(seeded.filter { it.className == cls })
+                    }
                 }
             }
-        } else {
+        } else if (BuildConfig.DEBUG) {
             timetable.addAll(CurriculumData.seedEditableTimetable())
         }
 
         return PersistedAppState(
             user = user,
+            accountId = accountId,
             backendUrl = backendUrl,
-            backendToken = backendToken,
+            serverStreams = serverStreams,
+            teacherServices = teacherServices,
+            serverLearners = serverLearners,
             selectedClass = selectedClass,
             selectedSubjectCode = selectedSubjectCode,
             themeMode = themeMode,
@@ -456,4 +516,7 @@ class ElimuRepository(private val context: Context) {
             reportComments = reportComments
         )
     }
+
+    private fun JSONArray?.toStringList(): List<String> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
 }

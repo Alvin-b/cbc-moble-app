@@ -106,6 +106,58 @@ class ElimuBackendClient(
         }.filter { it.status != "disabled" && it.strand.isNotBlank() && it.subStrand.isNotBlank() }
     }
 
+    suspend fun listLearners(): List<BackendLearner> = withContext(Dispatchers.IO) {
+        val rows = request("/api/learners", "GET", null).optJSONArray("learners") ?: JSONArray()
+        (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val id = row.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val name = row.optString("name").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            BackendLearner(id, name, row.optString("stream"), row.optString("gradeLevel"))
+        }
+    }
+
+    suspend fun listAttendance(): List<BackendAttendance> = withContext(Dispatchers.IO) {
+        val rows = request("/api/attendance", "GET", null).optJSONArray("records") ?: JSONArray()
+        (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val status = when (row.optString("status")) {
+                "present" -> AttendanceStatus.PRESENT
+                "absent" -> AttendanceStatus.ABSENT
+                else -> null
+            } ?: return@mapNotNull null
+            BackendAttendance(row.optString("learnerId"), row.optString("day"), status)
+        }
+    }
+
+    suspend fun saveAttendance(records: List<BackendAttendance>) = withContext(Dispatchers.IO) {
+        require(records.isNotEmpty()) { "No attendance records to save." }
+        val items = JSONArray().apply { records.forEach { row ->
+            put(JSONObject().put("learnerId", row.learnerId).put("day", row.day)
+                .put("status", if (row.status == AttendanceStatus.ABSENT) "absent" else "present"))
+        } }
+        request("/api/attendance", "POST", JSONObject().put("items", items).toString())
+    }
+
+    suspend fun listMarks(): List<BackendMark> = withContext(Dispatchers.IO) {
+        val rows = request("/api/marks", "GET", null).optJSONArray("marks") ?: JSONArray()
+        (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            if (row.isNull("score")) return@mapNotNull null
+            BackendMark(row.optString("learnerId"), row.optString("subjectId"), row.optInt("score"))
+        }
+    }
+
+    suspend fun saveMarks(records: List<BackendMark>) = withContext(Dispatchers.IO) {
+        require(records.isNotEmpty()) { "Enter at least one mark before saving." }
+        require(records.all { it.score in 0..100 && it.learnerId.isNotBlank() && it.subjectId.isNotBlank() }) {
+            "Marks must be whole numbers between 0 and 100."
+        }
+        val items = JSONArray().apply { records.forEach { row ->
+            put(JSONObject().put("learnerId", row.learnerId).put("subjectId", row.subjectId).put("score", row.score))
+        } }
+        request("/api/marks", "PUT", JSONObject().put("items", items).toString())
+    }
+
     suspend fun saveSchemeBulk(
         stream: String,
         subjectId: String,
@@ -185,12 +237,14 @@ class ElimuBackendClient(
     private fun parseSession(response: JSONObject, sessionToken: String, expiresAtMillis: Long) = BackendSession(
         token = sessionToken,
         role = response.optString("role"),
+        staffId = response.optJSONObject("staff")?.optString("id").orEmpty(),
         userName = response.optJSONObject("staff")?.optString("name")
             ?.takeIf { it.isNotBlank() }
             ?: response.optJSONObject("user")?.optString("name").orEmpty(),
         streams = response.optJSONArray("streams").toStringList(),
         services = response.optJSONArray("services").toStringList(),
-        expiresAtMillis = expiresAtMillis
+        expiresAtMillis = expiresAtMillis,
+        mustChangeLogin = response.optJSONObject("staff")?.optBoolean("mustChangeLogin") ?: false
     )
 
     private fun JSONArray?.toStringList(): List<String> =
@@ -217,11 +271,17 @@ class ElimuBackendClient(
 data class BackendSession(
     val token: String,
     val role: String,
+    val staffId: String,
     val userName: String,
     val streams: List<String>,
     val services: List<String>,
-    val expiresAtMillis: Long
+    val expiresAtMillis: Long,
+    val mustChangeLogin: Boolean = false
 )
+
+data class BackendLearner(val id: String, val name: String, val stream: String, val gradeLevel: String)
+data class BackendAttendance(val learnerId: String, val day: String, val status: AttendanceStatus)
+data class BackendMark(val learnerId: String, val subjectId: String, val score: Int)
 
 class BackendHttpException(val statusCode: Int, message: String) : IOException(message)
 

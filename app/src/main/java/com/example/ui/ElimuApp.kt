@@ -409,6 +409,7 @@ private fun ElimuNavHost(
             TodayScreen(
                 userName = state.user.orEmpty(),
                 selectedClass = state.selectedClass,
+                learnersCount = state.learnersForClass(state.selectedClass).size,
                 todayCounts = viewModel.countsFor(),
                 timetable = state.timetable,
                 onSelectClass = viewModel::selectClass,

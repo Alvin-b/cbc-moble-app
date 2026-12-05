@@ -90,6 +90,7 @@ private data class QuickActionItem(
 fun TodayScreen(
     userName: String,
     selectedClass: String,
+    learnersCount: Int,
     todayCounts: AttendanceCounts,
     timetable: List<TimetableEntry>,
     onSelectClass: (String) -> Unit,
@@ -97,9 +98,8 @@ fun TodayScreen(
     onProfileClick: () -> Unit
 ) {
     val c = ElimuTheme.colors
-    val learnersCount = CurriculumData.learnersByClass[selectedClass]?.size ?: 1
     val done = todayCounts.present + todayCounts.absent
-    val pct = ((todayCounts.present.toFloat() / learnersCount) * 100f).roundToInt().coerceIn(0, 100)
+    val pct = if (learnersCount > 0) ((todayCounts.present.toFloat() / learnersCount) * 100f).roundToInt().coerceIn(0, 100) else 0
 
     val quickActions = listOf(
         QuickActionItem("register", "Register", Icons.Outlined.Check, AccentRegister),

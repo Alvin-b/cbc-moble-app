@@ -45,7 +45,7 @@ fun ObservationsScreen(
     onAddObservation: (Int, String) -> Boolean
 ) {
     val c = ElimuTheme.colors
-    val learners = CurriculumData.learnersByClass[state.selectedClass].orEmpty()
+    val learners = state.learnersForClass(state.selectedClass)
     var selectedLearnerIdx by remember(state.selectedClass) { mutableIntStateOf(0) }
     var note by remember { mutableStateOf("") }
 
@@ -78,7 +78,7 @@ fun ObservationsScreen(
             ElimuDropdownField(
                 label = "Learner",
                 selectedValue = selectedLearnerIdx.toString(),
-                options = learners.mapIndexed { idx, name -> DropdownOption(idx.toString(), name) },
+                options = learners.mapIndexed { idx, learner -> DropdownOption(idx.toString(), learner.name) },
                 onSelect = { selectedLearnerIdx = it.toIntOrNull() ?: 0 },
                 testTag = "obs_learner_dropdown"
             )

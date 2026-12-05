@@ -199,7 +199,7 @@ fun LoginScreen(
                 text = if (BuildConfig.DEBUG) {
                     "Enter the school website address to use shared curriculum and schemes. Leave it blank only for local UI testing."
                 } else {
-                    "Sign in through your school's HTTPS website. The session token stays in memory, so sign in again after restarting the app."
+                    "Your session is encrypted on this device and checked with your school's website when the app starts. It may expire or be revoked; sign out to clear it from this device."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = c.mute

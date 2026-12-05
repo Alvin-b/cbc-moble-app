@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.data.CurriculumData
 import com.example.data.ElimuUtils
 import com.example.ui.ElimuUiState
@@ -57,11 +58,12 @@ fun MarksScreen(
     onProfileClick: () -> Unit
 ) {
     val c = ElimuTheme.colors
-    val learners = CurriculumData.learnersByClass[state.selectedClass].orEmpty()
+    val learners = state.learnersForClass(state.selectedClass)
+    val canEditMarks = BuildConfig.DEBUG || ((state.backendConnected || state.offlineMode) && "marks" in state.teacherServices)
     var total = 0
     var entered = 0
     learners.indices.forEach { i ->
-        val score = state.marks[ElimuUtils.markKey(state.selectedClass, i, state.selectedSubjectCode)]
+        val score = state.marks[ElimuUtils.markKey(state.selectedClass, learners[i].id, state.selectedSubjectCode)]
         if (score != null) {
             total += score
             entered++
@@ -101,18 +103,24 @@ fun MarksScreen(
                     onProfileClick = onProfileClick
                 )
 
+                if (state.rosterLoading) Text("Loading the school roster…", style = MaterialTheme.typography.bodySmall, color = c.mute)
+                else if (state.rosterError.isNotBlank()) Text(state.rosterError, style = MaterialTheme.typography.bodySmall, color = c.bad)
+                else if (!canEditMarks) Text("Marks access is not enabled for this teacher account.", style = MaterialTheme.typography.bodySmall, color = c.mute)
+                else if (learners.isEmpty()) Text("No server roster is available for this class. Marks cannot be entered.", style = MaterialTheme.typography.bodySmall, color = c.mute)
+
                 ElimuDropdownField(
                     label = "Subject",
                     selectedValue = state.selectedSubjectCode,
-                    options = CurriculumData.subjects.map { DropdownOption(it.code, it.name) },
+                    options = CurriculumData.subjectsForClass(state.selectedClass).map { DropdownOption(it.code, it.name) },
                     onSelect = onSelectSubject,
                     testTag = "marks_subject_dropdown"
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                learners.forEachIndexed { idx, name ->
-                    val score = state.marks[ElimuUtils.markKey(state.selectedClass, idx, state.selectedSubjectCode)]
+                learners.forEachIndexed { idx, learner ->
+                    val name = learner.name
+                    val score = state.marks[ElimuUtils.markKey(state.selectedClass, learner.id, state.selectedSubjectCode)]
                     val level = ElimuUtils.performanceLevel(score)
                     ElimuCard(
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -146,6 +154,7 @@ fun MarksScreen(
                             ) {
                                 OutlinedTextField(
                                     value = score?.toString().orEmpty(),
+                                    enabled = canEditMarks && learners.isNotEmpty(),
                                     onValueChange = { raw ->
                                         val digits = raw.filter { it.isDigit() }.take(3)
                                         onScoreChange(idx, digits)
@@ -195,7 +204,8 @@ fun MarksScreen(
                     text = "Save marks",
                     onClick = onSaveMarks,
                     modifier = Modifier.fillMaxWidth(),
-                    testTag = "save_marks_button"
+                    testTag = "save_marks_button",
+                    enabled = canEditMarks && learners.isNotEmpty()
                 )
             }
         }

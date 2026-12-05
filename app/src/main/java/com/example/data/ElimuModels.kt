@@ -312,9 +312,18 @@ object ElimuUtils {
     fun attKey(dateIso: String, className: String, learnerIndex: Int): String =
         "$dateIso|$className|$learnerIndex"
 
+    fun attKey(dateIso: String, className: String, learnerId: String): String =
+        "$dateIso|$className|$learnerId"
+
     fun markKey(className: String, learnerIndex: Int, subjectCode: String): String =
         "$className|$learnerIndex|$subjectCode"
 
+    fun markKey(className: String, learnerId: String, subjectCode: String): String =
+        "$className|$learnerId|$subjectCode"
+
     fun learnerKey(className: String, learnerIndex: Int): String =
         "$className|$learnerIndex"
+
+    fun learnerKey(className: String, learnerId: String): String =
+        "$className|$learnerId"
 }

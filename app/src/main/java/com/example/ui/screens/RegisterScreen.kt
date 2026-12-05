@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.data.AttendanceStatus
 import com.example.data.CurriculumData
 import com.example.data.ElimuUtils
@@ -85,6 +86,7 @@ fun RegisterScreen(
     onSaveAttendance: () -> Unit
 ) {
     val c = ElimuTheme.colors
+    val canEditAttendance = BuildConfig.DEBUG || ((state.backendConnected || state.offlineMode) && "attendance" in state.teacherServices)
     val scrollState = rememberScrollState()
 
     Box(
@@ -125,7 +127,9 @@ fun RegisterScreen(
                     transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
                     label = "register_mode_anim"
                 ) { mode ->
-                    if (mode == "take") {
+                    if (mode == "take" && !canEditAttendance) {
+                        Text("Attendance access is not enabled for this teacher account.", style = MaterialTheme.typography.bodySmall, color = c.mute)
+                    } else if (mode == "take") {
                         TakeRegisterSection(
                             state = state,
                             todayCounts = countsForDate(ElimuUtils.todayIso()),
@@ -145,7 +149,7 @@ fun RegisterScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            if (state.registerMode == "take") {
+            if (state.registerMode == "take" && canEditAttendance) {
                 val todayCounts = countsForDate(ElimuUtils.todayIso())
                 Row(
                     modifier = Modifier
@@ -184,15 +188,18 @@ private fun TakeRegisterSection(
 ) {
     val c = ElimuTheme.colors
     val today = ElimuUtils.todayIso()
-    val learners = CurriculumData.learnersByClass[state.selectedClass].orEmpty()
+    val learners = state.learnersForClass(state.selectedClass)
     val pending = learners.indices.filter {
-        state.attendance[ElimuUtils.attKey(today, state.selectedClass, it)] == null
+        state.attendance[ElimuUtils.attKey(today, state.selectedClass, learners[it].id)] == null
     }
     val marked = learners.indices.filter {
-        state.attendance[ElimuUtils.attKey(today, state.selectedClass, it)] != null
+        state.attendance[ElimuUtils.attKey(today, state.selectedClass, learners[it].id)] != null
     }
 
     Column {
+        if (state.rosterLoading) Text("Loading the school roster…", style = MaterialTheme.typography.bodySmall, color = c.mute)
+        else if (state.rosterError.isNotBlank()) Text(state.rosterError, style = MaterialTheme.typography.bodySmall, color = c.bad)
+        else if (learners.isEmpty()) Text("No roster is available for this class. Check the teacher’s server access and class assignment.", style = MaterialTheme.typography.bodySmall, color = c.mute)
         ElimuSummaryRow(
             items = listOf(
                 todayCounts.present.toString() to "Present",
@@ -216,8 +223,8 @@ private fun TakeRegisterSection(
         } else {
             pending.forEach { idx ->
                 LearnerAttendanceRow(
-                    name = learners[idx],
-                    status = state.attendance[ElimuUtils.attKey(today, state.selectedClass, idx)],
+                    name = learners[idx].name,
+                    status = state.attendance[ElimuUtils.attKey(today, state.selectedClass, learners[idx].id)],
                     onMark = { status -> onMarkAttendance(idx, status) }
                 )
             }
@@ -227,8 +234,8 @@ private fun TakeRegisterSection(
             ElimuSectionTitle(title = "Marked (${marked.size})")
             marked.forEach { idx ->
                 LearnerAttendanceRow(
-                    name = learners[idx],
-                    status = state.attendance[ElimuUtils.attKey(today, state.selectedClass, idx)],
+                    name = learners[idx].name,
+                    status = state.attendance[ElimuUtils.attKey(today, state.selectedClass, learners[idx].id)],
                     onMark = { status -> onMarkAttendance(idx, status) }
                 )
             }
@@ -336,7 +343,7 @@ private fun ViewRegisterSection(
     onViewWeekChange: (String) -> Unit
 ) {
     val c = ElimuTheme.colors
-    val learners = CurriculumData.learnersByClass[state.selectedClass].orEmpty()
+    val learners = state.learnersForClass(state.selectedClass)
 
     Column {
         ElimuSegmentedTabs(
@@ -362,8 +369,8 @@ private fun ViewRegisterSection(
                     cDay.unmarked.toString() to "Not marked"
                 )
             )
-            learners.forEachIndexed { idx, name ->
-                val status = state.attendance[ElimuUtils.attKey(state.viewDateIso, state.selectedClass, idx)]
+            learners.forEach { learner ->
+                val status = state.attendance[ElimuUtils.attKey(state.viewDateIso, state.selectedClass, learner.id)]
                 ElimuCard(modifier = Modifier.padding(bottom = 8.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -375,9 +382,9 @@ private fun ViewRegisterSection(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            ElimuAvatar(name = name)
+                            ElimuAvatar(name = learner.name)
                             Text(
-                                text = name,
+                                text = learner.name,
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = c.ink
                             )
@@ -456,7 +463,7 @@ private fun ViewRegisterSection(
                     )
                 }
 
-                learners.forEachIndexed { learnerIdx, name ->
+                learners.forEach { learner ->
                     HorizontalDivider(color = c.line, thickness = 1.dp)
                     var presentCount = 0
                     Row(
@@ -466,7 +473,7 @@ private fun ViewRegisterSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = name,
+                            text = learner.name,
                             fontSize = 13.sp,
                             color = c.ink,
                             maxLines = 1,
@@ -477,7 +484,7 @@ private fun ViewRegisterSection(
                         )
                         days.forEach { cal ->
                             val status = state.attendance[
-                                ElimuUtils.attKey(ElimuUtils.isoDate(cal.time), state.selectedClass, learnerIdx)
+                                ElimuUtils.attKey(ElimuUtils.isoDate(cal.time), state.selectedClass, learner.id)
                             ]
                             if (status == AttendanceStatus.PRESENT) presentCount++
                             Box(
