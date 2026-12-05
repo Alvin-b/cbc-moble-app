@@ -64,13 +64,19 @@ fun SchemesScreen(
     val form = state.schemeForm
     val grade = ElimuUtils.gradeOf(state.selectedClass)
     val subj = form.subj.ifBlank { "Mathematics" }
-    val currRows = CurriculumData.curriculumFor(grade, subj)
+    val currRows = CurriculumData.curriculumFor(grade, subj).sortedWith(
+        compareBy<CurriculumItem> {
+            it.strandNo.toDoubleOrNull() ?: Double.MAX_VALUE
+        }.thenBy {
+            it.subStrandNo.toDoubleOrNull() ?: Double.MAX_VALUE
+        }.thenBy { it.id }
+    )
     val subjectOptions = CurriculumData.subjectsForClass(state.selectedClass).map { sj ->
         DropdownOption(sj.name, sj.name + if (CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()) " • curriculum" else "")
     }
     val weekOptions = (1..13).map { DropdownOption("Week $it", "Week $it") }
     val list = state.schemes.filter { it.className == state.selectedClass && it.subject == subj }.sortedWith(compareBy({ it.weekNum }, { it.lesson }))
-    val groups = currRows.groupBy { "${it.strandNo} ${it.strand}" }.toSortedMap()
+    val groups = currRows.groupBy { "${it.strandNo} ${it.strand}" }
     var selectedIds by remember(grade, subj) { mutableStateOf(emptySet<Int>()) }
     val recommendedLessons = CurriculumData.recommendedLessonsPerWeek(state.selectedClass, subj)
     var lessonsPerWeek by remember(grade, subj) { mutableIntStateOf(recommendedLessons ?: 1) }

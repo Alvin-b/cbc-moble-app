@@ -493,8 +493,15 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val s = _uiState.value
         val subject = s.schemeForm.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
         val grade = ElimuUtils.gradeOf(s.selectedClass)
-        val selected = CurriculumData.curriculum
-            .filter { it.id in selectedIds && it.grade == grade && it.subject == subject }
+        val selected = CurriculumData.curriculumFor(grade, subject)
+            .filter { it.id in selectedIds }
+            .sortedWith(
+                compareBy<CurriculumItem> {
+                    it.strandNo.toDoubleOrNull() ?: Double.MAX_VALUE
+                }.thenBy {
+                    it.subStrandNo.toDoubleOrNull() ?: Double.MAX_VALUE
+                }.thenBy { it.id }
+            )
         if (selected.isEmpty()) {
             showToast("Select at least one strand or sub-strand first")
             return
