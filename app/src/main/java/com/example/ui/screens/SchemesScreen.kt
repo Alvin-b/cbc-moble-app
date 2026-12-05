@@ -147,6 +147,14 @@ fun SchemesScreen(
                     text = "${groups.size} strand${if (groups.size == 1) "" else "s"} • ${currRows.size} sub-strand${if (currRows.size == 1) "" else "s"} for $grade $subj",
                     style = MaterialTheme.typography.bodySmall, color = c.mute
                 )
+                if (currRows.isEmpty()) {
+                    Text(
+                        "Curriculum strands are not available for $grade $subj in the installed KICD data. This learning area cannot generate a scheme until its curriculum content is loaded.",
+                        color = c.warn,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
+                }
                 Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ElimuGhostButton("Select all", { selectedIds = currRows.map { it.id }.toSet() }, modifier = Modifier.weight(1f))
                     ElimuGhostButton("Clear", { selectedIds = emptySet() }, modifier = Modifier.weight(1f))
@@ -205,7 +213,7 @@ fun SchemesScreen(
             )
             ElimuSectionTitle("3. ${state.selectedClass} $subj schemes of work · Term 3")
             if (list.isEmpty()) {
-                Text("Nothing in this scheme yet. Select curriculum sub-strands above or add one row manually.", color = c.mute, style = MaterialTheme.typography.bodySmall)
+                Text("Nothing in this scheme yet. Select curriculum sub-strands above to generate the scheme.", color = c.mute, style = MaterialTheme.typography.bodySmall)
             } else {
                 list.forEach { entry ->
                     val lessonBit = if (entry.lesson.isNotBlank()) " · Lesson ${entry.lesson}" else ""

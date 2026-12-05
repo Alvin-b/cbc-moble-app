@@ -1348,8 +1348,11 @@ object CurriculumData {
     private fun curriculumSubjectId(grade: String, subject: String): String? = when (curriculumGrade(grade)) {
         "PP1", "PP2" -> when (subject.trim()) {
             "Language Activities" -> "lang_pp"
-            "Mathematical Activities", "Mathematics" -> "math_pp"
-            "Environmental Activities" -> "env_pp"
+            // The KICD bundle labels these pre-primary records with the
+            // primary subject IDs even though the mobile subject catalog
+            // uses the clearer *_pp IDs for display and allocations.
+            "Mathematical Activities", "Mathematics" -> "math_p"
+            "Environmental Activities" -> "env_p"
             "Psychomotor & Creative Activities", "Creative Arts" -> "crt_p"
             "Religious Education Activities", "Christian Religious Education" -> "rel_p"
             else -> null

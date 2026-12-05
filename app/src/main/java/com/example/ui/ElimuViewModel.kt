@@ -524,30 +524,33 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val usedSlots = existing.map { it.weekNum to (it.lesson.toIntOrNull() ?: 1) }.toMutableSet()
-        var week = startWeek.coerceIn(1, 40)
-        var lesson = 1
+        val firstWeek = startWeek.coerceIn(1, 40)
         val lastWeek = (startWeek + (teachingWeeks - breakWeeks).coerceAtLeast(0) - 1).coerceAtMost(40)
+        val lessonSlots = buildList {
+            for (slotWeek in firstWeek..lastWeek) {
+                for (slotLesson in 1..lessonsPerWeek.coerceIn(1, 6)) {
+                    if ((slotWeek to slotLesson) !in usedSlots) add(slotWeek to slotLesson)
+                }
+            }
+        }
+        if (requestedLessons > lessonSlots.size) {
+            showToast("The selected content needs $requestedLessons free lessons, but only ${lessonSlots.size} are available")
+            return
+        }
         val generated = mutableListOf<SchemeEntry>()
-        var overflow = false
+        var slotIndex = 0
         candidates.forEach { item ->
             repeat((item.lessons ?: 1).coerceIn(1, 20)) {
-                while ((week to lesson) in usedSlots && week <= lastWeek) {
-                    lesson += 1
-                    if (lesson > lessonsPerWeek.coerceIn(1, 6)) { lesson = 1; week += 1 }
-                }
-                if (week > lastWeek) { overflow = true; return@repeat }
+                val (slotWeek, slotLesson) = lessonSlots[slotIndex++]
                 generated += SchemeEntry(
                     id = UUID.randomUUID().toString(), className = s.selectedClass, subject = subject,
-                    week = "Week $week", weekNum = week, lesson = lesson.toString(),
+                    week = "Week $slotWeek", weekNum = slotWeek, lesson = slotLesson.toString(),
                     strand = "${item.strandNo} ${item.strand}",
                     subStrand = "${item.subStrandNo} ${item.subStrand}",
                     outcomes = item.outcomes.mapIndexed { i, value -> "${('a' + i)}) $value" }.joinToString("\n"),
                     experiences = item.experiences.joinToString("\n") { "• $it" },
                     kiq = item.kiq, resources = "", assessment = "", curriculumId = item.id
                 )
-                usedSlots += week to lesson
-                lesson += 1
-                if (lesson > lessonsPerWeek.coerceIn(1, 6)) { lesson = 1; week += 1 }
             }
         }
         if (generated.isEmpty()) {
@@ -556,7 +559,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
         _uiState.update { it.copy(schemes = it.schemes + generated) }
         persistCurrentState()
-        showToast("${generated.size} lesson${if (generated.size == 1) "" else "s"} added${if (overflow) " · some content did not fit" else ""}")
+        showToast("${generated.size} lesson${if (generated.size == 1) "" else "s"} added")
     }
 
     private fun refreshRemoteSchemes() {
