@@ -65,7 +65,7 @@ fun SchemesScreen(
     val grade = ElimuUtils.gradeOf(state.selectedClass)
     val subj = form.subj.ifBlank { "Mathematics" }
     val currRows = CurriculumData.curriculumFor(grade, subj)
-    val subjectOptions = CurriculumData.subjects.map { sj ->
+    val subjectOptions = CurriculumData.subjectsForClass(state.selectedClass).map { sj ->
         DropdownOption(sj.name, sj.name + if (CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()) " • curriculum" else "")
     }
     val weekOptions = (1..13).map { DropdownOption("Week $it", "Week $it") }

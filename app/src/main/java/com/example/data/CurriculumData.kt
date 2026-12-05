@@ -64,6 +64,14 @@ object CurriculumData {
         )
     )
 
+    val prePrimarySubjects: List<SubjectInfo> = listOf(
+        SubjectInfo("lang_pp", "Language Activities"),
+        SubjectInfo("math_pp", "Mathematical Activities"),
+        SubjectInfo("env_pp", "Environmental Activities"),
+        SubjectInfo("psy_pp", "Psychomotor & Creative Activities"),
+        SubjectInfo("rel_pp", "Religious Education Activities")
+    )
+
     val subjects: List<SubjectInfo> = listOf(
         SubjectInfo("math", "Mathematics"),
         SubjectInfo("eng", "English"),
@@ -72,6 +80,9 @@ object CurriculumData {
         SubjectInfo("sost", "Social Studies"),
         SubjectInfo("agri", "Agriculture")
     )
+
+    fun subjectsForClass(className: String): List<SubjectInfo> =
+        if (ElimuUtils.gradeOf(className).startsWith("PP")) prePrimarySubjects else subjects
 
     enum class TimetableTier {
         LOWER,          // PP1, PP2, Grade 1, Grade 2, Grade 3
@@ -1250,8 +1261,29 @@ object CurriculumData {
         )
     )
 
-    fun curriculumFor(grade: String, subject: String): List<CurriculumItem> =
-        curriculum.filter { it.grade == grade && it.subject == subject }
+    private fun curriculumGrade(grade: String): String = when {
+        grade.trim().equals("PP1", ignoreCase = true) || grade.trim().equals("Pre-Primary 1", ignoreCase = true) -> "PP1"
+        grade.trim().equals("PP2", ignoreCase = true) || grade.trim().equals("Pre-Primary 2", ignoreCase = true) -> "PP2"
+        else -> grade.trim()
+    }
+
+    private fun curriculumSubject(grade: String, subject: String): String {
+        if (!curriculumGrade(grade).startsWith("PP")) return subject
+        return when (subject.trim()) {
+            "Language Activities" -> "Language Activities"
+            "Mathematical Activities", "Mathematics" -> "Mathematical Activities"
+            "Environmental Activities" -> "Environmental Activities"
+            "Psychomotor & Creative Activities", "Creative Arts" -> "Creative Arts"
+            "Religious Education Activities", "Christian Religious Education" -> "Christian Religious Education"
+            else -> subject
+        }
+    }
+
+    fun curriculumFor(grade: String, subject: String): List<CurriculumItem> {
+        val g = curriculumGrade(grade)
+        val s = curriculumSubject(g, subject)
+        return (curriculum + PrePrimaryCurriculum.items).filter { it.grade == g && it.subject == s }
+    }
 
     fun seedAttendance(): Map<String, AttendanceStatus> {
         val out = LinkedHashMap<String, AttendanceStatus>()

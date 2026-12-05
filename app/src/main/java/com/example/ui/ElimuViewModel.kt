@@ -544,8 +544,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshRemoteSchemes() {
         val client = backend ?: return
         val s = _uiState.value
-        val subject = CurriculumData.subjects.firstOrNull { it.name == s.schemeForm.subj }
-            ?: CurriculumData.subjects.firstOrNull { it.code == s.selectedSubjectCode }
+        val subject = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == s.schemeForm.subj }
+            ?: CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.code == s.selectedSubjectCode }
             ?: return
         viewModelScope.launch {
             runCatching { client.listSchemes(s.selectedClass, subject.code, "Term 3") }
@@ -849,9 +849,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun defaultCurriculumSubject(className: String): String {
         val grade = ElimuUtils.gradeOf(className)
-        val hit = CurriculumData.subjects.firstOrNull {
+        val hit = CurriculumData.subjectsForClass(className).firstOrNull {
             CurriculumData.curriculumFor(grade, it.name).isNotEmpty()
         }
-        return hit?.name ?: "Mathematics"
+        return hit?.name ?: CurriculumData.subjectsForClass(className).firstOrNull()?.name ?: "Mathematics"
     }
 }
