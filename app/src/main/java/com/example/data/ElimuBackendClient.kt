@@ -257,7 +257,8 @@ class ElimuBackendClient(
         streams = response.optJSONArray("streams").toStringList(),
         services = response.optJSONArray("services").toStringList(),
         expiresAtMillis = expiresAtMillis,
-        mustChangeLogin = response.optJSONObject("staff")?.optBoolean("mustChangeLogin") ?: false
+        mustChangeLogin = response.optJSONObject("staff")?.optBoolean("mustChangeLogin") ?: false,
+        tenantName = response.optJSONObject("tenant")?.optString("name").orEmpty()
     )
 
     private fun JSONArray?.toStringList(): List<String> =
@@ -289,7 +290,8 @@ data class BackendSession(
     val streams: List<String>,
     val services: List<String>,
     val expiresAtMillis: Long,
-    val mustChangeLogin: Boolean = false
+    val mustChangeLogin: Boolean = false,
+    val tenantName: String = ""
 )
 
 data class BackendLearner(val id: String, val name: String, val stream: String, val gradeLevel: String)

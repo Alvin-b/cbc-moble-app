@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +23,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -35,7 +42,10 @@ import com.example.data.SchemeCurriculumDesign
 import com.example.data.SchemeEntry
 import com.example.data.SchemeLessonSlot
 import com.example.data.fitSchemeLessonCounts
+import com.example.data.mergeSchemeDesigns
 import com.example.data.parseSchemeBreakWeeks
+import com.example.data.schemeDesignKey
+import com.example.data.schemePrintHtml
 import com.example.data.teachingSchemeSlots
 import com.example.ui.ElimuUiState
 import com.example.ui.components.DropdownOption
@@ -65,6 +75,7 @@ fun SchemesScreen(
     onDeleteScheme: (String) -> Unit
 ) {
     val c = ElimuTheme.colors
+    val context = LocalContext.current
     val grade = ElimuUtils.gradeOf(state.selectedClass)
     val subjects = CurriculumData.subjectsForClass(state.selectedClass)
     val subjectName = state.schemeForm.subj.ifBlank { subjects.firstOrNull()?.name.orEmpty() }
@@ -80,8 +91,9 @@ fun SchemesScreen(
             )
         }
     }
-    val designs = (state.schemeDesigns.ifEmpty { localDesigns }).sortedWith(compareBy({ it.strand.lowercase() }, { it.subStrand.lowercase() }))
-    val schemeWorkerAccess = state.backendConnected && "schemes" in state.teacherServices && "kicd" in state.teacherServices
+    val sortSubjectId = subjects.firstOrNull { it.name == subjectName }?.code.orEmpty()
+    val designs = remember(state.schemeDesigns, localDesigns, sortSubjectId) { mergeSchemeDesigns(state.schemeDesigns, localDesigns, sortSubjectId) }
+    val schemeWorkerAccess = state.backendConnected && "schemes" in state.teacherServices
     val now = Calendar.getInstance()
     val year = now.get(Calendar.YEAR)
     val recommendedLessons = CurriculumData.recommendedLessonsPerWeek(state.selectedClass, subjectName) ?: 5
@@ -98,11 +110,11 @@ fun SchemesScreen(
     val saved = state.schemes.filter { it.className == state.selectedClass && it.subject == subjectName && it.term == term }
         .sortedWith(compareBy({ it.weekNum }, { it.lesson.toIntOrNull() ?: 1 }))
     val hasContent: (SchemeEntry) -> Boolean = { it.outcomes.isNotBlank() || it.experiences.isNotBlank() || it.kiq.isNotBlank() }
-    val filledKeys = saved.filter(hasContent).map { "${it.strand}::${it.subStrand}" }.toSet()
-    val blankRows = saved.filterNot(hasContent).associateBy { "${it.strand}::${it.subStrand}" }
+    val filledKeys = saved.filter(hasContent).map { schemeDesignKey(it.strand, it.subStrand) }.toSet()
+    val blankRows = saved.filterNot(hasContent).associateBy { schemeDesignKey(it.strand, it.subStrand) }
     val chosen = designs.filter { selected[it.id] == true }
-    val newDesigns = chosen.filter { "${it.strand}::${it.subStrand}" !in filledKeys && "${it.strand}::${it.subStrand}" !in blankRows }
-    val repairDesigns = chosen.filter { "${it.strand}::${it.subStrand}" !in filledKeys && "${it.strand}::${it.subStrand}" in blankRows }
+    val newDesigns = chosen.filter { schemeDesignKey(it.strand, it.subStrand) !in filledKeys && schemeDesignKey(it.strand, it.subStrand) !in blankRows }
+    val repairDesigns = chosen.filter { schemeDesignKey(it.strand, it.subStrand) !in filledKeys && schemeDesignKey(it.strand, it.subStrand) in blankRows }
     val countFor: (SchemeCurriculumDesign) -> Int = { allocations[it.id] ?: it.suggestedLessons.coerceAtLeast(1) }
     val breaks = parseSchemeBreakWeeks(breakText)
     val endWeek = (startWeek + termWeeks - 1).coerceAtMost(40)
@@ -158,14 +170,14 @@ fun SchemesScreen(
             if (state.schemeLoading) Text("Loading shared curriculum and schemes…", color = c.teal, style = MaterialTheme.typography.bodySmall)
             if (state.schemeError.isNotBlank()) Text(state.schemeError, color = c.bad, style = MaterialTheme.typography.bodySmall)
             if (!state.backendConnected) Text("On-device curriculum remains available for planning. Connect to the ElimuTrack backend to load worker-managed curriculum and save shared schemes.", color = c.warn, style = MaterialTheme.typography.bodySmall)
-            else if (!schemeWorkerAccess) Text("Your backend session is active, but the account needs both KICD Designs and Schemes access to load and save through the worker. Ask the administrator to enable those services.", color = c.warn, style = MaterialTheme.typography.bodySmall)
+            else if ("kicd" !in state.teacherServices) Text("Showing the bundled curriculum while KICD Designs access is unavailable. Ask the administrator to enable KICD Designs for a live worker refresh.", color = c.warn, style = MaterialTheme.typography.bodySmall)
             if (state.backendConnected) ElimuGhostButton("Refresh from backend worker", { onSelectSubject(subjectName) }, modifier = Modifier.fillMaxWidth())
             if (designs.isEmpty() && state.backendConnected && !state.schemeLoading) Text("No active curriculum designs were returned for this grade and learning area.", color = c.warn, style = MaterialTheme.typography.bodySmall)
             designs.groupBy { it.strand }.forEach { (strand, group) ->
                 ElimuCard(modifier = Modifier.padding(top = 8.dp)) {
                     Text(strand, color = c.ink, style = MaterialTheme.typography.titleSmall)
                     group.forEach { design ->
-                        val key = "${design.strand}::${design.subStrand}"
+                        val key = schemeDesignKey(design.strand, design.subStrand)
                         val isChecked = selected[design.id] == true
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Checkbox(checked = isChecked, onCheckedChange = { selected[design.id] = it })
@@ -220,10 +232,14 @@ fun SchemesScreen(
                         }
                     }
                     val repairs = repairDesigns.mapNotNull { design ->
-                        val old = blankRows["${design.strand}::${design.subStrand}"] ?: return@mapNotNull null
+                        val old = blankRows[schemeDesignKey(design.strand, design.subStrand)] ?: return@mapNotNull null
+                        val outcomes = design.outcomes.map(String::trim).filter(String::isNotBlank)
+                        val experiences = design.experiences.map(String::trim).filter(String::isNotBlank)
+                        val outcomeText = if (outcomes.isEmpty()) "" else (if (outcomes.any { it.startsWith("By the end", true) }) "" else "By the end of the lesson the learner should be able to:\n") + outcomes.joinToString("\n") { "• $it" }
+                        val experienceText = if (experiences.isEmpty()) "" else (if (experiences.any { it.startsWith("The learner is guided", true) }) "" else "The learner is guided to:\n") + experiences.joinToString("\n") { "• $it" }
                         GeneratedSchemeRow(old.weekNum, old.lesson.toIntOrNull() ?: 1, design.strand, design.subStrand,
-                            design.outcomes.joinToString("\n") { "• $it" }, design.experiences.joinToString("\n") { "• $it" },
-                            design.inquiry.joinToString("\n"), design.resources.joinToString(", "), design.assessment.joinToString(", "))
+                            outcomeText, experienceText,
+                            design.inquiry.filter(String::isNotBlank).joinToString("\n"), design.resources.filter(String::isNotBlank).joinToString(", "), design.assessment.filter(String::isNotBlank).joinToString(", "))
                     }
                     onGenerateSchemes(term, rows, repairs, calendar)
                 },
@@ -242,6 +258,10 @@ fun SchemesScreen(
             classPlans.any { p -> p.schemeId == entry.id || (p.weekNum == entry.weekNum && p.lessonNum.toString() == entry.lesson) }
         }
         ElimuSectionTitle("3. Saved scheme \u2022 ${state.selectedClass} \u2022 $subjectName \u2022 $term")
+        if (saved.isNotEmpty()) ElimuGhostButton("Print scheme (landscape)", {
+            val printableTerm = term.replace(Regex("\\s+\\d{4}$"), "").uppercase()
+            printScheme(context, schemePrintHtml(state.schoolName.ifBlank { "SCHOOL NAME" }, state.user.orEmpty().ifBlank { "TEACHER'S NAME" }, grade, subjectName, printableTerm, saved), "${state.selectedClass}-${subjectName}-scheme")
+        }, modifier = Modifier.fillMaxWidth())
         if (saved.isNotEmpty()) {
             Text(
                 text = "Coverage: $taughtCount of ${saved.size} taught \u2022 $plannedCount planned",
@@ -286,4 +306,22 @@ fun SchemesScreen(
         }
         Spacer(Modifier.height(18.dp))
     }
+}
+
+private fun printScheme(context: Context, html: String, documentName: String) {
+    val webView = WebView(context)
+    webView.settings.javaScriptEnabled = false
+    webView.webViewClient = object : WebViewClient() {
+        override fun onPageFinished(view: WebView, url: String?) {
+            val printManager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val adapter = view.createPrintDocumentAdapter(documentName.replace(Regex("[^A-Za-z0-9_-]"), "_"))
+            val attributes = PrintAttributes.Builder()
+                .setMediaSize(PrintAttributes.MediaSize.UNKNOWN_LANDSCAPE)
+                .setResolution(PrintAttributes.Resolution("scheme", "Scheme print", 300, 300))
+                .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                .build()
+            printManager.print(documentName, adapter, attributes)
+        }
+    }
+    webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
 }

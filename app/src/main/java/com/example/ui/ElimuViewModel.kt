@@ -97,7 +97,8 @@ data class ElimuUiState(
     val planForm: PlanFormState = PlanFormState(date = ElimuUtils.todayIso()),
     val recordForm: RecordFormState = RecordFormState(date = ElimuUtils.todayIso(), status = "Taught"),
     val loginError: String = "",
-    val toastMessage: String? = null
+    val toastMessage: String? = null,
+    val schoolName: String = ""
 ) {
     fun availableClasses(): List<String> =
         if (backendConnected || offlineMode) serverStreams.ifEmpty { listOf(selectedClass) }
@@ -264,6 +265,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 user = session.userName.ifBlank { fallbackName },
+                schoolName = session.tenantName,
                 accountId = session.staffId,
                 backendUrl = baseUrl,
                 backendConnected = true,
@@ -305,6 +307,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     user = null,
+                    schoolName = "",
                     accountId = null,
                     backendConnected = false,
                     offlineMode = false,
@@ -958,38 +961,30 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshRemoteSchemes() {
         val client = backend ?: return
         val s = _uiState.value
-        if ("schemes" !in s.teacherServices || "kicd" !in s.teacherServices) return
+        if ("schemes" !in s.teacherServices && "kicd" !in s.teacherServices) return
         val subject = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == s.schemeForm.subj }
             ?: CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.code == s.selectedSubjectCode }
             ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(schemeLoading = true, schemeError = "") }
-            runCatching {
-                val designs = client.listCurriculum(ElimuUtils.gradeOf(s.selectedClass), subject.code)
-                val rows = client.listSchemes(s.selectedClass, subject.code)
-                designs to rows
-            }
-                .onSuccess { (designs, remote) ->
-                    val retained = _uiState.value.schemes.filterNot {
-                        it.className == s.selectedClass && it.subject == subject.name
-                    }
-                    _uiState.update {
-                        it.copy(
-                            schemes = retained + remote.map { item -> item.copy(subject = subject.name) },
-                            schemeDesigns = designs,
-                            schemeLoading = false,
-                            schemeError = "",
-                            backendConnected = true
-                        )
-                    }
-                }
-                .onFailure { failure ->
-                    _uiState.update {
-                        it.copy(
-                            schemeLoading = false,
-                            schemeError = failure.message ?: "Could not load curriculum and schemes from the backend worker"
-                        )
-                    }
+            val designsResult = if ("kicd" in s.teacherServices) runCatching {
+                client.listCurriculum(ElimuUtils.gradeOf(s.selectedClass), subject.code)
+            } else Result.success(emptyList())
+            val rowsResult = if ("schemes" in s.teacherServices) runCatching {
+                client.listSchemes(s.selectedClass, subject.code)
+            } else Result.success(emptyList())
+            val failure = designsResult.exceptionOrNull() ?: rowsResult.exceptionOrNull()
+            _uiState.update { current ->
+                val remoteRows = rowsResult.getOrDefault(emptyList()).map { it.copy(subject = subject.name) }
+                current.copy(
+                    schemes = if ("schemes" in s.teacherServices && rowsResult.isSuccess) {
+                        current.schemes.filterNot { row -> row.className == s.selectedClass && row.subject == subject.name && !row.id.startsWith("local_") } + remoteRows
+                    } else current.schemes,
+                    schemeDesigns = designsResult.getOrDefault(emptyList()),
+                    schemeLoading = false,
+                    schemeError = failure?.message.orEmpty(),
+                    backendConnected = true
+                )
                 }
         }
     }
