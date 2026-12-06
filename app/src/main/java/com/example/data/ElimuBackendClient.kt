@@ -151,6 +151,29 @@ class ElimuBackendClient(
         request("/api/attendance", "POST", JSONObject().put("items", items).toString())
     }
 
+    /** Saves one observation with a stable client ID; backend retries are idempotent. */
+    suspend fun saveObservation(payload: String) = withContext(Dispatchers.IO) {
+        val item = JSONObject(payload)
+        request("/api/observations", "POST", JSONObject().put("items", JSONArray().put(item)).toString())
+    }
+
+    suspend fun listObservations(): List<ObservationItem> = withContext(Dispatchers.IO) {
+        val rows = request("/api/observations", "GET", null).optJSONArray("observations") ?: JSONArray()
+        (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val id = row.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            ObservationItem(
+                id = id,
+                className = row.optString("stream"),
+                learnerName = row.optString("learnerName"),
+                note = row.optString("note"),
+                dateDisplay = row.optString("day"),
+                learnerId = row.optString("learnerId"),
+                day = row.optString("day")
+            )
+        }
+    }
+
     suspend fun listMarks(): List<BackendMark> = withContext(Dispatchers.IO) {
         val rows = request("/api/marks", "GET", null).optJSONArray("marks") ?: JSONArray()
         (0 until rows.length()).mapNotNull { i ->

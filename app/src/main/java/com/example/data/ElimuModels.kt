@@ -54,7 +54,8 @@ data class ObservationItem(
     val dateDisplay: String,
     val learnerId: String = "",
     val category: String = "",
-    val syncStatus: String = "local"
+    val syncStatus: String = "local",
+    val day: String = ""
 )
 
 data class EvidenceItem(
@@ -373,6 +374,8 @@ object ElimuUtils {
         val fmt = SimpleDateFormat("EEEE, d MMMM", kenyaLocale)
         return fmt.format(Date())
     }
+
+    fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     fun currentYear(): Int {
         return Calendar.getInstance().get(Calendar.YEAR)
