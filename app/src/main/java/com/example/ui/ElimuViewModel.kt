@@ -23,6 +23,7 @@ import com.example.data.ElimuUtils
 import com.example.data.LessonPlanEntry
 import com.example.data.ObservationItem
 import com.example.data.PersistedAppState
+import com.example.data.SyncOutboxItem
 import com.example.data.PlanFormState
 import com.example.data.RecordFormState
 import com.example.data.RecordOfWorkEntry
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import java.io.IOException
 import java.util.UUID
 
@@ -98,7 +100,8 @@ data class ElimuUiState(
     val recordForm: RecordFormState = RecordFormState(date = ElimuUtils.todayIso(), status = "Taught"),
     val loginError: String = "",
     val toastMessage: String? = null,
-    val schoolName: String = ""
+    val schoolName: String = "",
+    val syncOutbox: List<SyncOutboxItem> = emptyList()
 ) {
     fun availableClasses(): List<String> =
         if (backendConnected || offlineMode) serverStreams.ifEmpty { listOf(selectedClass) }
@@ -124,6 +127,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     private val secureSessionStore = SecureSessionStore(application.applicationContext)
     private var backend: ElimuBackendClient? = null
     private var sessionToken: String? = null
+    private val syncRetryMutex = Mutex()
 
     private val _uiState = MutableStateFlow(ElimuUiState())
     val uiState: StateFlow<ElimuUiState> = _uiState.asStateFlow()
@@ -151,6 +155,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     themeMode = loaded.themeMode,
                     attendance = loaded.attendance,
                     marks = loaded.marks,
+                    syncOutbox = loaded.syncOutbox,
                     observations = loaded.observations,
                     evidence = loaded.evidence,
                     schemes = loaded.schemes,
@@ -249,6 +254,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (session.mustChangeLogin) throw IllegalStateException("This account requires a password change. Sign in to the school website and change your password before using the mobile app.")
         if (session.streams.isEmpty()) throw IllegalStateException("No classes are assigned to this teacher account.")
+        if (session.services.isEmpty()) throw IllegalStateException("No services are granted to this teacher account. Ask your school administrator to assign access.")
     }
 
     private fun installSession(
@@ -282,6 +288,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 recordForm = RecordFormState(subj = defaultCurriculumSubject(selectedClass), date = ElimuUtils.todayIso(), status = "Taught"),
                 attendance = if (sameAccount) it.attendance else emptyMap(),
                 marks = if (sameAccount) it.marks else emptyMap(),
+                syncOutbox = if (sameAccount) it.syncOutbox else emptyList(),
                 observations = if (sameAccount) it.observations else emptyList(),
                 evidence = if (sameAccount) it.evidence else emptyList(),
                 schemes = if (sameAccount) it.schemes else emptyList(),
@@ -316,6 +323,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     serverLearners = emptyList(),
                     attendance = emptyMap(),
                     marks = emptyMap(),
+                    syncOutbox = emptyList(),
                     observations = emptyList(),
                     evidence = emptyList(),
                     schemes = emptyList(),
@@ -353,7 +361,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             lessonPlans = s.lessonPlans,
             records = s.records,
             timetable = s.timetable,
-            reportComments = s.reportComments
+            reportComments = s.reportComments,
+            syncOutbox = s.syncOutbox
         )
         viewModelScope.launch {
             repository.saveState(persisted)
@@ -444,6 +453,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 selectedClass = "Grade 7 Eta",
                 attendance = emptyMap(),
                 marks = emptyMap(),
+                syncOutbox = emptyList(),
                 observations = emptyList(),
                 evidence = emptyList(),
                 schemeDesigns = emptyList(),
@@ -508,19 +518,52 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                             val mapped = records.filter { byId.containsKey(it.learnerId) }.associate {
                                 ElimuUtils.attKey(it.day, byId.getValue(it.learnerId).stream, it.learnerId) to it.status
                             }
-                            _uiState.update { current -> current.copy(attendance = mapped + current.attendance) }
+                            _uiState.update { current ->
+                                val reconciled = reconcileAttendanceOutbox(mapped, current.syncOutbox)
+                                current.copy(attendance = mergeServerAttendance(mapped, current.attendance, reconciled), syncOutbox = reconciled)
+                            }
+                            persistCurrentState()
                         }.onFailure { showToast("Could not load attendance: ${it.message ?: "server error"}") }
                     if ("marks" in grants) runCatching { client.listMarks() }
                         .onSuccess { records ->
                             val mapped = records.filter { byId.containsKey(it.learnerId) }.associate {
                                 ElimuUtils.markKey(byId.getValue(it.learnerId).stream, it.learnerId, it.subjectId) to it.score
                             }
-                            _uiState.update { current -> current.copy(marks = mapped + current.marks) }
+                            _uiState.update { current ->
+                                val reconciled = reconcileMarksOutbox(mapped, current.syncOutbox)
+                                current.copy(marks = mergeServerMarks(mapped, current.marks, reconciled), syncOutbox = reconciled)
+                            }
+                            persistCurrentState()
                         }.onFailure { showToast("Could not load marks: ${it.message ?: "server error"}") }
                 }
                 .onFailure { failure ->
                     _uiState.update { it.copy(rosterLoading = false, rosterError = failure.message ?: "Could not load the school learner roster") }
                 }
+        }
+    }
+
+    fun retryPendingSync() {
+        val client = backend ?: run { showToast("Reconnect to the school server before retrying."); return }
+        viewModelScope.launch {
+            if (!syncRetryMutex.tryLock()) return@launch
+            try {
+            val grants = _uiState.value.teacherServices
+            _uiState.value.syncOutbox.toList().forEach { item ->
+                if (item.status == "submitted" || item.status == "sent" || (item.kind == "attendance" && "attendance" !in grants) || (item.kind == "marks" && "marks" !in grants)) return@forEach
+                _uiState.update { state -> state.copy(syncOutbox = state.syncOutbox.map { if (it.kind == item.kind && it.key == item.key) it.copy(status = "sending", error = "") else it }) }; persistCurrentState()
+                val result = runCatching {
+                    when (item.kind) {
+                        "attendance" -> client.saveAttendance(listOf(BackendAttendance(item.learnerId, item.day, if (item.value == 1) AttendanceStatus.ABSENT else AttendanceStatus.PRESENT)))
+                        "marks" -> client.saveMarks(listOf(BackendMark(item.learnerId, item.subjectId, item.value)))
+                        else -> error("Unsupported queued write type")
+                    }
+                }
+                _uiState.update { state -> state.copy(syncOutbox = state.syncOutbox.map { if (it.kind == item.kind && it.key == item.key) it.copy(status = if (result.isSuccess) "submitted" else "failed", error = result.exceptionOrNull()?.message.orEmpty()) else it }) }; persistCurrentState()
+            }
+            refreshTeacherRecords()
+            } finally {
+                syncRetryMutex.unlock()
+            }
         }
     }
 
@@ -639,22 +682,13 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             val records = learners.mapNotNull { learner ->
                 s.attendance[ElimuUtils.attKey(today, s.selectedClass, learner.id)]?.let { BackendAttendance(learner.id, today, it) }
             }
-            viewModelScope.launch {
-                runCatching { backend?.saveAttendance(records) ?: error("School session is not available.") }
-                    .onSuccess {
-                        _uiState.update { it.copy(registerMode = "view", viewMode = "day", viewDateIso = today) }
-                        showToast("Register saved: ${c.present} present, ${c.absent} absent")
-                        refreshTeacherRecords()
-                    }
-                    .onFailure {
-                        persistCurrentState()
-                        _uiState.update { it.copy(registerMode = "view", viewMode = "day", viewDateIso = today) }
-                        showToast("Attendance saved on this device only; not synchronized. Retry when online.")
-                    }
-            }
+            _uiState.update { state -> state.copy(syncOutbox = state.syncOutbox.filterNot { it.kind == "attendance" && it.key.substringBeforeLast("|") == "$today|${s.selectedClass}" } + records.map { r -> SyncOutboxItem("attendance", ElimuUtils.attKey(today, s.selectedClass, r.learnerId), r.learnerId, day = today, value = if (r.status == AttendanceStatus.ABSENT) 1 else 0) }) }
+            persistCurrentState()
+            _uiState.update { it.copy(registerMode = "view", viewMode = "day", viewDateIso = today) }
+            retryPendingSync()
             return false
         }
-        _uiState.update { it.copy(registerMode = "view", viewMode = "day", viewDateIso = today) }
+        _uiState.update { state -> state.copy(registerMode = "view", viewMode = "day", viewDateIso = today, syncOutbox = state.syncOutbox.filterNot { it.kind == "attendance" && it.key.startsWith("$today|${s.selectedClass}|") } + learners.mapNotNull { learner -> s.attendance[ElimuUtils.attKey(today, s.selectedClass, learner.id)]?.let { v -> SyncOutboxItem("attendance", ElimuUtils.attKey(today, s.selectedClass, learner.id), learner.id, day = today, value = if (v == AttendanceStatus.ABSENT) 1 else 0, status = "device-only") } }) }
         persistCurrentState()
         showToast("Attendance saved on this device only; not synchronized.")
         return true
@@ -719,15 +753,11 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val records = learners.mapNotNull { learner -> s.marks[ElimuUtils.markKey(s.selectedClass, learner.id, subjectId)]?.let { BackendMark(learner.id, subjectId, it) } }
         if (records.isEmpty()) { showToast("Enter at least one mark before saving."); return }
         if (backend != null) {
-            viewModelScope.launch {
-                runCatching { backend?.saveMarks(records) ?: error("School session is not available.") }
-                    .onSuccess { showToast("Marks saved for ${records.size} learners"); refreshTeacherRecords() }
-                    .onFailure {
-                        persistCurrentState()
-                        showToast("Marks saved on this device only; not synchronized. Retry when online.")
-                    }
-            }
+            _uiState.update { state -> state.copy(syncOutbox = state.syncOutbox.filterNot { it.kind == "marks" && it.key.startsWith("${s.selectedClass}|") && it.key.endsWith("|$subjectId") } + records.map { r -> SyncOutboxItem("marks", ElimuUtils.markKey(s.selectedClass, r.learnerId, subjectId), r.learnerId, subjectId = subjectId, value = r.score) }) }
+            persistCurrentState()
+            retryPendingSync()
         } else {
+            _uiState.update { state -> state.copy(syncOutbox = state.syncOutbox.filterNot { it.kind == "marks" && it.key.startsWith("${s.selectedClass}|") && it.key.endsWith("|$subjectId") } + records.map { r -> SyncOutboxItem("marks", ElimuUtils.markKey(s.selectedClass, r.learnerId, subjectId), r.learnerId, subjectId = subjectId, value = r.score, status = "device-only") }) }
             persistCurrentState()
             showToast("Marks saved on this device only; not synchronized.")
         }

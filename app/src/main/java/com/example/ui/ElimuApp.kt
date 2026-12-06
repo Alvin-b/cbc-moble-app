@@ -45,6 +45,7 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Button
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -215,6 +216,33 @@ fun ElimuApp(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        if (state.user != null) {
+            val pendingCount = state.syncOutbox.count { it.status != "sent" && it.status != "submitted" }
+            val submittedCount = state.syncOutbox.count { it.status == "sent" || it.status == "submitted" }
+            Surface(
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp), color = c.bg, shadowElevation = 3.dp
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(
+                        text = when {
+                            state.offlineMode -> "Offline — attendance/marks edits are stored on this device. Other local modules are not server-synced."
+                            pendingCount > 0 && submittedCount > 0 -> "$pendingCount attendance/marks item(s) need retry; $submittedCount await school-server read-back. Other local modules are device-only."
+                            pendingCount > 0 -> "$pendingCount attendance/marks item(s) need sync or retry. Other local modules are device-only."
+                            submittedCount > 0 -> "$submittedCount attendance/marks request(s) returned success but are not yet confirmed by server read-back or KNEC submission. Other local modules are device-only."
+                            state.backendConnected -> "Connected. Attendance and marks use the school API; timetable, observations, evidence, plans, records and report comments remain device-only."
+                            else -> "Device-only mode. Local modules are not server-synced."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                    if ((pendingCount > 0 || submittedCount > 0) && state.backendConnected) {
+                        Button(onClick = viewModel::retryPendingSync, modifier = Modifier.padding(top = 6.dp)) { Text(if (pendingCount > 0) "Retry / check writes" else "Check server read-back") }
                     }
                 }
             }
