@@ -13,6 +13,8 @@ import com.example.data.BackendLearner
 import com.example.data.BackendAttendance
 import com.example.data.BackendMark
 import com.example.data.BackendHttpException
+import com.example.data.CbePathwaySummary
+import com.example.data.SupportLearnerSummary
 import com.example.data.SecureSessionStore
 import com.example.data.StoredTeacherSession
 import com.example.data.GeneratedSchemeRow
@@ -38,7 +40,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.util.Calendar
 import java.util.UUID
+import kotlin.math.roundToInt
 
 data class AttendanceCounts(
     val present: Int,
@@ -56,7 +60,12 @@ data class ReportCardSummary(
     val evidenceItems: List<EvidenceItem> = emptyList(),
     val observations: List<ObservationItem> = emptyList(),
     val demonstratedCompetencies: List<String> = emptyList(),
-    val demonstratedValues: List<String> = emptyList()
+    val demonstratedValues: List<String> = emptyList(),
+    val subBand: String = ElimuUtils.subBandLevel(average),
+    val sbaRows: List<Pair<String, Int?>> = emptyList(),
+    val pathwaySummary: CbePathwaySummary? = null,
+    val weakAreas: List<String> = emptyList(),
+    val remediationTips: List<String> = emptyList()
 )
 
 data class ElimuUiState(
@@ -72,12 +81,14 @@ data class ElimuUiState(
     val rosterLoading: Boolean = false,
     val rosterError: String = "",
     val isSigningIn: Boolean = false,
+    val isSyncingWork: Boolean = false,
     val selectedClass: String = "Grade 7 Eta",
     val selectedSubjectCode: String = CurriculumData.subjects.first().code,
     val activeTerm: String = ElimuUtils.currentTermLabel(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val attendance: Map<String, AttendanceStatus> = emptyMap(),
     val marks: Map<String, Int?> = emptyMap(),
+    val sbaMarks: Map<String, Int?> = emptyMap(),
     val observations: List<ObservationItem> = emptyList(),
     val evidence: List<EvidenceItem> = emptyList(),
     val evidencePrefill: ObservationItem? = null,
@@ -92,7 +103,7 @@ data class ElimuUiState(
     val registerMode: String = "take", // "take" | "view"
     val viewMode: String = "day", // "day" | "week"
     val viewDateIso: String = ElimuUtils.todayIso(),
-    val viewWeekIso: String = ElimuUtils.isoDate(ElimuUtils.mondayOf(java.util.Calendar.getInstance()).time),
+    val viewWeekIso: String = ElimuUtils.isoDate(ElimuUtils.mondayOf(Calendar.getInstance()).time),
     val schemeForm: SchemeFormState = SchemeFormState(),
     val planForm: PlanFormState = PlanFormState(date = ElimuUtils.todayIso()),
     val recordForm: RecordFormState = RecordFormState(date = ElimuUtils.todayIso(), status = "Taught"),
@@ -105,12 +116,14 @@ data class ElimuUiState(
         else if (BuildConfig.DEBUG) CurriculumData.classNames
         else listOf(selectedClass)
 
+    fun pendingSyncCount(): Int =
+        lessonPlans.count { it.syncStatus != "synced" } +
+            records.count { it.syncStatus != "synced" } +
+            evidence.count { it.syncStatus != "synced" } +
+            observations.count { it.syncStatus != "synced" }
+
     fun hasLocalUnsyncedWork(): Boolean =
-        lessonPlans.isNotEmpty() ||
-            records.isNotEmpty() ||
-            evidence.isNotEmpty() ||
-            observations.isNotEmpty() ||
-            reportComments.isNotEmpty()
+        pendingSyncCount() > 0 || reportComments.isNotEmpty()
 
     fun learnersForClass(className: String): List<BackendLearner> =
         if (backendConnected || offlineMode) serverLearners.filter { it.stream == className }
@@ -151,6 +164,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     themeMode = loaded.themeMode,
                     attendance = loaded.attendance,
                     marks = loaded.marks,
+                    sbaMarks = loaded.sbaMarks,
                     observations = loaded.observations,
                     evidence = loaded.evidence,
                     schemes = loaded.schemes,
@@ -282,6 +296,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 recordForm = RecordFormState(subj = defaultCurriculumSubject(selectedClass), date = ElimuUtils.todayIso(), status = "Taught"),
                 attendance = if (sameAccount) it.attendance else emptyMap(),
                 marks = if (sameAccount) it.marks else emptyMap(),
+                sbaMarks = if (sameAccount) it.sbaMarks else emptyMap(),
                 observations = if (sameAccount) it.observations else emptyList(),
                 evidence = if (sameAccount) it.evidence else emptyList(),
                 schemes = if (sameAccount) it.schemes else emptyList(),
@@ -316,6 +331,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     serverLearners = emptyList(),
                     attendance = emptyMap(),
                     marks = emptyMap(),
+                    sbaMarks = emptyMap(),
                     observations = emptyList(),
                     evidence = emptyList(),
                     schemes = emptyList(),
@@ -347,6 +363,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             themeMode = s.themeMode,
             attendance = s.attendance,
             marks = s.marks,
+            sbaMarks = s.sbaMarks,
             observations = s.observations,
             evidence = s.evidence,
             schemes = if (s.backendConnected) emptyList() else s.schemes,
@@ -444,6 +461,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 selectedClass = "Grade 7 Eta",
                 attendance = emptyMap(),
                 marks = emptyMap(),
+                sbaMarks = emptyMap(),
                 observations = emptyList(),
                 evidence = emptyList(),
                 schemeDesigns = emptyList(),
@@ -696,14 +714,28 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setRubricLevel(learnerIndex: Int, level: String) {
-        val score = when (level) {
-            "EE" -> 88
-            "ME" -> 65
-            "AE" -> 40
-            "BE" -> 20
-            else -> return
-        }
+        val score = ElimuUtils.subBandScore(level) ?: return
         updateScore(learnerIndex, score.toString())
+    }
+
+    fun updateSbaScore(learnerIndex: Int, rawInput: String) {
+        if (!BuildConfig.DEBUG && "marks" !in _uiState.value.teacherServices) { showToast("Marks access is not enabled for this teacher account."); return }
+        val s = _uiState.value
+        val learner = s.learnersForClass(s.selectedClass).getOrNull(learnerIndex) ?: return
+        val parsed = if (rawInput.isBlank()) {
+            null
+        } else {
+            rawInput.toIntOrNull()?.coerceIn(0, 100) ?: return
+        }
+        val updated = s.sbaMarks.toMutableMap()
+        updated[ElimuUtils.markKey(s.selectedClass, learner.id, s.selectedSubjectCode)] = parsed
+        _uiState.update { it.copy(sbaMarks = updated) }
+        persistCurrentState()
+    }
+
+    fun setSbaRubricLevel(learnerIndex: Int, level: String) {
+        val score = ElimuUtils.subBandScore(level) ?: return
+        updateSbaScore(learnerIndex, score.toString())
     }
 
     fun saveMarks() {
@@ -734,7 +766,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Observations ---
-    fun addObservation(learnerIndex: Int, note: String): Boolean {
+    fun addObservation(learnerIndex: Int, note: String, category: String = ""): Boolean {
         val trimmed = note.trim()
         if (trimmed.isEmpty()) {
             showToast("Write a note first")
@@ -749,7 +781,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             learnerName = learner.name,
             note = trimmed,
             dateDisplay = ElimuUtils.todayDisplay(),
-            learnerId = learner.id
+            learnerId = learner.id,
+            category = category.trim(),
+            syncStatus = "local"
         )
         _uiState.update { it.copy(observations = listOf(item) + it.observations) }
         persistCurrentState()
@@ -776,7 +810,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         evidence: String,
         feedback: String,
         reflection: String,
-        nextStep: String
+        nextStep: String,
+        photoPath: String = "",
+        isCsl: Boolean = false
     ): Boolean {
         val state = _uiState.value
         val cls = state.selectedClass
@@ -801,12 +837,67 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             reflection = reflection.trim(),
             nextStep = nextStep.trim(),
             date = ElimuUtils.todayIso(),
-            learnerId = learner.id
+            syncStatus = "local",
+            learnerId = learner.id,
+            photoPath = photoPath,
+            isCsl = isCsl
         )
         _uiState.update { it.copy(evidence = listOf(item) + it.evidence, evidencePrefill = null) }
         persistCurrentState()
         showToast("Evidence saved offline")
         return true
+    }
+
+    fun addBatchChecklistEvidence(
+        learningArea: String,
+        activity: String,
+        tool: String,
+        competency: String,
+        value: String,
+        criteriaSummary: String,
+        isCsl: Boolean,
+        learnerLevels: Map<Int, String>
+    ): Int {
+        val state = _uiState.value
+        val cls = state.selectedClass
+        val learners = state.learnersForClass(cls)
+        if (activity.trim().isBlank()) {
+            showToast("Add an activity or task name first")
+            return 0
+        }
+        val resolvedArea = learningArea.trim().ifBlank { defaultCurriculumSubject(cls) }
+        val newItems = learnerLevels.entries.mapNotNull { (idx, lvl) ->
+            val learner = learners.getOrNull(idx) ?: return@mapNotNull null
+            if (lvl.isBlank()) return@mapNotNull null
+            EvidenceItem(
+                id = UUID.randomUUID().toString(),
+                className = cls,
+                learnerName = learner.name,
+                learningArea = resolvedArea,
+                activity = activity.trim(),
+                tool = tool.trim(),
+                competency = competency.trim(),
+                value = value.trim(),
+                level = lvl,
+                evidence = criteriaSummary.trim().ifBlank { "Assessed during $activity ($lvl)" },
+                feedback = "",
+                reflection = "",
+                nextStep = if (lvl.startsWith("AE") || lvl.startsWith("BE")) "Follow-up targeted practice on $resolvedArea" else "",
+                date = ElimuUtils.todayIso(),
+                syncStatus = "local",
+                learnerId = learner.id,
+                isCsl = isCsl,
+                criteriaSummary = criteriaSummary.trim()
+            )
+        }
+        if (newItems.isEmpty()) {
+            showToast("Tap EE, ME, AE or BE for at least one learner")
+            return 0
+        }
+        _uiState.update { it.copy(evidence = newItems + it.evidence) }
+        persistCurrentState()
+        showToast("Saved checklist assessment for ${newItems.size} learners")
+        return newItems.size
     }
 
     // --- Schemes of Work ---
@@ -1046,15 +1137,37 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun timetableTimeForSubject(className: String, subjectName: String): String {
+        val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        val todayCode = when (dow) {
+            Calendar.TUESDAY -> "TUE"
+            Calendar.WEDNESDAY -> "WED"
+            Calendar.THURSDAY -> "THU"
+            Calendar.FRIDAY -> "FRI"
+            else -> "MON"
+        }
+        val classSlots = _uiState.value.timetable.filter { it.className == className && it.subject.isNotBlank() }
+        val todayMatch = classSlots.firstOrNull {
+            it.day == todayCode &&
+                CurriculumData.subjectNameForTimetableLabel(className, it.subject).equals(subjectName, ignoreCase = true)
+        }
+        val anyDayMatch = todayMatch ?: classSlots.firstOrNull {
+            CurriculumData.subjectNameForTimetableLabel(className, it.subject).equals(subjectName, ignoreCase = true)
+        }
+        return anyDayMatch?.time?.replace(" / ", " – ")?.replace(" /", " –").orEmpty()
+    }
+
     fun preparePlanFromScheme(scheme: SchemeEntry) {
         val curr = matchingCurriculumForScheme(scheme)
         val termLabel = scheme.term.ifBlank { _uiState.value.activeTerm }
+        val autoTime = timetableTimeForSubject(scheme.className, scheme.subject)
         _uiState.update {
             it.copy(
                 planForm = PlanFormState(
                     subj = scheme.subject,
                     from = scheme.id,
                     date = ElimuUtils.todayIso(),
+                    time = autoTime,
                     schemeId = scheme.id,
                     term = termLabel,
                     weekNum = scheme.weekNum,
@@ -1090,11 +1203,13 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectPlanSubject(subj: String) {
+        val autoTime = timetableTimeForSubject(_uiState.value.selectedClass, subj)
         _uiState.update {
             it.copy(
                 planForm = PlanFormState(
                     subj = subj,
                     date = it.planForm.date.ifBlank { ElimuUtils.todayIso() },
+                    time = it.planForm.time.ifBlank { autoTime },
                     term = it.activeTerm
                 )
             )
@@ -1187,13 +1302,16 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     fun prepareRecordFromPlan(plan: LessonPlanEntry) {
         val strandJoined = if (plan.strand.isNotBlank()) "${plan.strand} \u203A ${plan.subStrand}" else plan.subStrand
         val wkNum = plan.weekNum.coerceAtLeast(1)
+        val today = ElimuUtils.todayIso()
+        val counts = countsFor(today, plan.className)
+        val classTotal = _uiState.value.learnersForClass(plan.className).size
         _uiState.update {
             it.copy(
                 recordForm = RecordFormState(
                     subj = plan.subject,
                     from = plan.id,
                     week = "Week $wkNum",
-                    date = ElimuUtils.todayIso(),
+                    date = today,
                     status = "Taught",
                     schemeId = plan.schemeId,
                     lessonPlanId = plan.id,
@@ -1203,7 +1321,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     lesson = if (plan.lessonNum > 0) plan.lessonNum.toString() else "",
                     strand = strandJoined,
                     work = if (plan.subStrand.isNotBlank()) "Covered ${plan.subStrand}." else "",
-                    reflect = plan.reflection
+                    reflect = plan.reflection,
+                    classSize = classTotal.takeIf { it > 0 }?.toString().orEmpty(),
+                    absences = counts.absent.takeIf { counts.present + counts.absent > 0 }?.toString().orEmpty()
                 )
             )
         }
@@ -1213,13 +1333,16 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     fun prepareRecordFromScheme(scheme: SchemeEntry) {
         val strandJoined = if (scheme.strand.isNotBlank()) "${scheme.strand} \u203A ${scheme.subStrand}" else scheme.subStrand
         val wkNum = scheme.weekNum.coerceAtLeast(1)
+        val today = ElimuUtils.todayIso()
+        val counts = countsFor(today, scheme.className)
+        val classTotal = _uiState.value.learnersForClass(scheme.className).size
         _uiState.update {
             it.copy(
                 recordForm = RecordFormState(
                     subj = scheme.subject,
                     from = "",
                     week = "Week $wkNum",
-                    date = ElimuUtils.todayIso(),
+                    date = today,
                     status = "Taught",
                     schemeId = scheme.id,
                     lessonPlanId = "",
@@ -1229,7 +1352,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     lesson = scheme.lesson,
                     strand = strandJoined,
                     work = if (scheme.subStrand.isNotBlank()) "Covered ${scheme.subStrand}." else "",
-                    reflect = scheme.remarks
+                    reflect = scheme.remarks,
+                    classSize = classTotal.takeIf { it > 0 }?.toString().orEmpty(),
+                    absences = counts.absent.takeIf { counts.present + counts.absent > 0 }?.toString().orEmpty()
                 )
             )
         }
@@ -1256,12 +1381,18 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectRecordSubject(subj: String) {
+        val cls = _uiState.value.selectedClass
+        val today = ElimuUtils.todayIso()
+        val counts = countsFor(today, cls)
+        val classTotal = _uiState.value.learnersForClass(cls).size
         _uiState.update {
             it.copy(
                 recordForm = RecordFormState(
                     subj = subj,
-                    date = it.recordForm.date.ifBlank { ElimuUtils.todayIso() },
-                    status = "Taught"
+                    date = it.recordForm.date.ifBlank { today },
+                    status = "Taught",
+                    classSize = it.recordForm.classSize.ifBlank { classTotal.takeIf { n -> n > 0 }?.toString().orEmpty() },
+                    absences = it.recordForm.absences.ifBlank { counts.absent.takeIf { counts.present + counts.absent > 0 }?.toString().orEmpty() }
                 )
             )
         }
@@ -1315,16 +1446,38 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             subStrand = f.subStrand,
             classSize = f.classSize,
             absences = f.absences,
-            homework = f.homework
+            homework = f.homework,
+            syncStatus = "local"
         )
-        _uiState.update {
-            it.copy(
-                records = it.records + entry,
+        val remarkText = "${entry.status} on ${entry.date}${if (entry.reflect.isNotBlank()) " \u2014 ${entry.reflect}" else ""}"
+        val linkedScheme = f.schemeId.takeIf { it.isNotBlank() }?.let { sid -> s.schemes.firstOrNull { it.id == sid } }
+        _uiState.update { current ->
+            val updatedSchemes = if (linkedScheme != null) {
+                current.schemes.map { sc -> if (sc.id == linkedScheme.id) sc.copy(remarks = remarkText) else sc }
+            } else {
+                current.schemes
+            }
+            current.copy(
+                records = current.records + entry,
+                schemes = updatedSchemes,
                 recordForm = RecordFormState(subj = subj, date = ElimuUtils.todayIso(), status = "Taught")
             )
         }
         persistCurrentState()
-        showToast("Record saved on this device; not synchronized")
+        val client = backend
+        if (linkedScheme != null && client != null && s.backendConnected &&
+            !linkedScheme.id.startsWith("local_") && !linkedScheme.id.startsWith("seed_")
+        ) {
+            val subjectId = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == subj }?.code
+            if (!subjectId.isNullOrBlank()) {
+                viewModelScope.launch {
+                    runCatching {
+                        client.saveScheme(s.selectedClass, subjectId, linkedScheme.term, linkedScheme.copy(remarks = remarkText))
+                    }
+                }
+            }
+        }
+        showToast(if (linkedScheme != null) "Record saved & scheme remarks updated" else "Record saved on this device; not synchronized")
     }
 
     fun signRecord(id: String) {
@@ -1345,23 +1498,40 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         persistCurrentState()
     }
 
-    // --- Report Cards ---
+    // --- Report Cards, Pathway Readiness & Remediation Support ---
     fun reportCardSummary(learnerIndex: Int): ReportCardSummary {
         val s = _uiState.value
         val cls = s.selectedClass
+        val grade = ElimuUtils.gradeOf(cls)
         val learner = s.learnersForClass(cls).getOrNull(learnerIndex)
             ?: return ReportCardSummary(emptyList(), null, "", 0, 0, 0)
         var total = 0
         var count = 0
+        var sbaTotal = 0
+        var sbaCount = 0
+        val sbaRows = mutableListOf<Pair<String, Int?>>()
+        val weakAreas = mutableListOf<String>()
+
         val rows = CurriculumData.subjectsForClass(cls).map { sj ->
             val score = s.marks[ElimuUtils.markKey(cls, learner.id, sj.code)]
+            val sba = s.sbaMarks[ElimuUtils.markKey(cls, learner.id, sj.code)]
             if (score != null) {
                 total += score
                 count++
+                if (ElimuUtils.performanceLevel(score) in setOf("AE", "BE")) {
+                    weakAreas.add(sj.name)
+                }
             }
+            if (sba != null) {
+                sbaTotal += sba
+                sbaCount++
+            }
+            sbaRows.add(sj.name to sba)
             sj.name to score
         }
-        val avg = if (count > 0) Math.round(total.toFloat() / count) else null
+
+        val avg = if (count > 0) (total.toFloat() / count).roundToInt() else null
+        val sbaAvg = if (sbaCount > 0) (sbaTotal.toFloat() / sbaCount).roundToInt() else null
         val suffix = "|$cls|${learner.id}"
         var presentDays = 0
         var recordedDays = 0
@@ -1371,7 +1541,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 if (v == AttendanceStatus.PRESENT) presentDays++
             }
         }
-        val pct = if (recordedDays > 0) Math.round(presentDays.toFloat() / recordedDays * 100f) else 0
+        val pct = if (recordedDays > 0) (presentDays.toFloat() / recordedDays * 100f).roundToInt() else 0
         val learnerEvidence = s.evidence.filter { ev ->
             ev.className == cls && (
                 (ev.learnerId.isNotBlank() && ev.learnerId == learner.id) ||
@@ -1384,8 +1554,45 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     (obs.learnerId.isBlank() && obs.learnerName == learner.name)
                 )
         }
+        learnerEvidence.forEach { ev ->
+            if (ev.level.startsWith("AE") || ev.level.startsWith("BE")) {
+                val area = ev.learningArea.ifBlank { "Learning skills" }
+                if (area !in weakAreas) weakAreas.add(area)
+            }
+        }
         val comps = learnerEvidence.map { it.competency.trim() }.filter { it.isNotBlank() }.distinct()
         val vals = learnerEvidence.map { it.value.trim() }.filter { it.isNotBlank() }.distinct()
+
+        val isJuniorSchool = grade in setOf("Grade 7", "Grade 8", "Grade 9")
+        val pathwaySummary = if (isJuniorSchool) {
+            val stemScores = rows.filter { (name, score) -> score != null && CurriculumData.pathwayCategoryFor(name) == "STEM" }.mapNotNull { it.second }
+            val socialScores = rows.filter { (name, score) -> score != null && CurriculumData.pathwayCategoryFor(name) == "Social Sciences" }.mapNotNull { it.second }
+            val artsScores = rows.filter { (name, score) -> score != null && CurriculumData.pathwayCategoryFor(name) == "Arts & Sports Science" }.mapNotNull { it.second }
+            val stemAvg = if (stemScores.isNotEmpty()) stemScores.average().roundToInt() else null
+            val socialAvg = if (socialScores.isNotEmpty()) socialScores.average().roundToInt() else null
+            val artsAvg = if (artsScores.isNotEmpty()) artsScores.average().roundToInt() else null
+            val candidates = listOfNotNull(
+                stemAvg?.let { "STEM" to it },
+                socialAvg?.let { "Social Sciences" to it },
+                artsAvg?.let { "Arts & Sports Science" to it }
+            )
+            val best = candidates.maxByOrNull { it.second }?.first ?: "Explore across pathways"
+            val projected = if (avg != null && sbaAvg != null) (avg * 0.8f + sbaAvg * 0.2f).roundToInt() else avg
+            CbePathwaySummary(
+                stemAvg = stemAvg,
+                socialAvg = socialAvg,
+                artsAvg = artsAvg,
+                recommendedPathway = best,
+                cslCount = learnerEvidence.count { it.isCsl },
+                sbaAvg = sbaAvg,
+                kjseaProjectedAvg = projected
+            )
+        } else null
+
+        val tips = weakAreas.flatMap { area ->
+            CurriculumData.remediationSuggestionsFor(grade, area).take(2)
+        }.distinct().take(4)
+
         return ReportCardSummary(
             subjectRows = rows,
             average = avg,
@@ -1396,8 +1603,139 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             evidenceItems = learnerEvidence,
             observations = learnerObs,
             demonstratedCompetencies = comps,
-            demonstratedValues = vals
+            demonstratedValues = vals,
+            subBand = ElimuUtils.subBandLevel(avg),
+            sbaRows = sbaRows,
+            pathwaySummary = pathwaySummary,
+            weakAreas = weakAreas,
+            remediationTips = tips
         )
+    }
+
+    fun learnersNeedingSupport(className: String = _uiState.value.selectedClass): List<SupportLearnerSummary> {
+        val learners = _uiState.value.learnersForClass(className)
+        val grade = ElimuUtils.gradeOf(className)
+        return learners.mapIndexedNotNull { idx, learner ->
+            val summary = reportCardSummaryForClass(className, idx, learner)
+            val needsHelp = summary.overallLevel in setOf("AE", "BE") || summary.weakAreas.isNotEmpty()
+            if (!needsHelp) return@mapIndexedNotNull null
+            val tips = summary.remediationTips.ifEmpty {
+                summary.weakAreas.flatMap { area -> CurriculumData.remediationSuggestionsFor(grade, area) }.distinct().take(3)
+            }
+            SupportLearnerSummary(
+                learnerIndex = idx,
+                learnerId = learner.id,
+                learnerName = learner.name,
+                average = summary.average,
+                overallLevel = summary.overallLevel,
+                subBand = summary.subBand,
+                weakAreas = summary.weakAreas,
+                suggestedActivities = tips,
+                attendancePercent = summary.attendancePercent
+            )
+        }.sortedWith(
+            compareBy<SupportLearnerSummary> {
+                when (it.overallLevel) {
+                    "BE" -> 0
+                    "AE" -> 1
+                    else -> 2
+                }
+            }.thenBy { it.average ?: 100 }
+        )
+    }
+
+    private fun reportCardSummaryForClass(className: String, learnerIndex: Int, learner: BackendLearner): ReportCardSummary {
+        val s = _uiState.value
+        var total = 0
+        var count = 0
+        val weakAreas = mutableListOf<String>()
+        val rows = CurriculumData.subjectsForClass(className).map { sj ->
+            val score = s.marks[ElimuUtils.markKey(className, learner.id, sj.code)]
+            if (score != null) {
+                total += score
+                count++
+                if (ElimuUtils.performanceLevel(score) in setOf("AE", "BE")) weakAreas.add(sj.name)
+            }
+            sj.name to score
+        }
+        val avg = if (count > 0) (total.toFloat() / count).roundToInt() else null
+        val suffix = "|$className|${learner.id}"
+        var presentDays = 0
+        var recordedDays = 0
+        s.attendance.forEach { (k, v) ->
+            if (k.endsWith(suffix)) {
+                recordedDays++
+                if (v == AttendanceStatus.PRESENT) presentDays++
+            }
+        }
+        val pct = if (recordedDays > 0) (presentDays.toFloat() / recordedDays * 100f).roundToInt() else 0
+        val learnerEvidence = s.evidence.filter { ev ->
+            ev.className == className && ((ev.learnerId.isNotBlank() && ev.learnerId == learner.id) || (ev.learnerId.isBlank() && ev.learnerName == learner.name))
+        }
+        learnerEvidence.forEach { ev ->
+            if ((ev.level.startsWith("AE") || ev.level.startsWith("BE")) && ev.learningArea.isNotBlank() && ev.learningArea !in weakAreas) {
+                weakAreas.add(ev.learningArea)
+            }
+        }
+        val grade = ElimuUtils.gradeOf(className)
+        val tips = weakAreas.flatMap { CurriculumData.remediationSuggestionsFor(grade, it).take(2) }.distinct().take(3)
+        return ReportCardSummary(
+            subjectRows = rows,
+            average = avg,
+            overallLevel = ElimuUtils.performanceLevel(avg),
+            presentDays = presentDays,
+            recordedDays = recordedDays,
+            attendancePercent = pct,
+            weakAreas = weakAreas,
+            remediationTips = tips,
+            subBand = ElimuUtils.subBandLevel(avg)
+        )
+    }
+
+    fun syncPendingClassroomWork() {
+        val client = backend
+        if (client == null || !_uiState.value.backendConnected) {
+            showToast("Sign in to the school server to synchronize classroom records")
+            return
+        }
+        val s = _uiState.value
+        val plansToSync = s.lessonPlans.filter { it.syncStatus != "synced" }
+        val recordsToSync = s.records.filter { it.syncStatus != "synced" }
+        val evidenceToSync = s.evidence.filter { it.syncStatus != "synced" }
+        val obsToSync = s.observations.filter { it.syncStatus != "synced" }
+        if (plansToSync.isEmpty() && recordsToSync.isEmpty() && evidenceToSync.isEmpty() && obsToSync.isEmpty()) {
+            showToast("All classroom records are up to date")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncingWork = true) }
+            runCatching {
+                val pRes = client.syncLessonPlans(plansToSync)
+                val rRes = client.syncRecords(recordsToSync)
+                val eRes = client.syncEvidence(evidenceToSync)
+                val oRes = client.syncObservations(obsToSync)
+                _uiState.update { cur ->
+                    cur.copy(
+                        isSyncingWork = false,
+                        lessonPlans = if (!pRes.unsupported && pRes.syncedCount > 0) cur.lessonPlans.map { it.copy(syncStatus = "synced") } else cur.lessonPlans,
+                        records = if (!rRes.unsupported && rRes.syncedCount > 0) cur.records.map { it.copy(syncStatus = "synced") } else cur.records,
+                        evidence = if (!eRes.unsupported && eRes.syncedCount > 0) cur.evidence.map { it.copy(syncStatus = "synced") } else cur.evidence,
+                        observations = if (!oRes.unsupported && oRes.syncedCount > 0) cur.observations.map { it.copy(syncStatus = "synced") } else cur.observations
+                    )
+                }
+                persistCurrentState()
+                val syncedTotal = pRes.syncedCount + rRes.syncedCount + eRes.syncedCount + oRes.syncedCount
+                val anyUnsupported = pRes.unsupported || rRes.unsupported || eRes.unsupported || oRes.unsupported
+                when {
+                    syncedTotal > 0 && !anyUnsupported -> showToast("Synchronized $syncedTotal classroom items to school server")
+                    syncedTotal > 0 -> showToast("Synced $syncedTotal items; some record types kept safely on device")
+                    else -> showToast("School server does not yet support offline plan/portfolio sync; kept safely on device")
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(isSyncingWork = false) }
+                showToast("Sync paused: ${err.message ?: "check your connection"}")
+            }
+        }
     }
 
     fun saveReportComment(learnerIndex: Int, comment: String) {

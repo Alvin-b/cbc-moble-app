@@ -17,13 +17,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.AttendanceStatus
 import com.example.data.CurriculumData
+import com.example.data.ElimuPrintUtils
 import com.example.data.ElimuUtils
 import com.example.data.LessonPlanEntry
 import com.example.data.PlanFormState
@@ -57,11 +63,16 @@ fun LessonPlansScreen(
     onDeletePlan: (String) -> Unit
 ) {
     val c = ElimuTheme.colors
+    val context = LocalContext.current
     val form = state.planForm
     val grade = ElimuUtils.gradeOf(state.selectedClass)
     val subjects = CurriculumData.subjectsForClass(state.selectedClass)
     val subj = form.subj.ifBlank { subjects.firstOrNull()?.name ?: "Mathematics" }
     val currRows = CurriculumData.curriculumFor(grade, subj)
+    val learners = state.learnersForClass(state.selectedClass)
+    val today = ElimuUtils.todayIso()
+    val todayPresent = learners.count { state.attendance[ElimuUtils.attKey(today, state.selectedClass, it.id)] == AttendanceStatus.PRESENT }
+    val todayAbsent = learners.count { state.attendance[ElimuUtils.attKey(today, state.selectedClass, it.id)] == AttendanceStatus.ABSENT }
 
     val subjectOptions = subjects.map { sj ->
         val hasCurr = CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()
@@ -167,21 +178,36 @@ fun LessonPlansScreen(
                 title = "Lesson plan",
                 className = state.selectedClass,
                 subject = subj,
-                teacherName = state.user.orEmpty()
+                teacherName = state.user.orEmpty(),
+                term = form.term.ifBlank { state.activeTerm }
             )
 
             ElimuDateField(
                 label = "Date",
-                isoDate = form.date.ifBlank { ElimuUtils.todayIso() },
+                isoDate = form.date.ifBlank { today },
                 onDateSelected = { d -> onUpdateForm { f -> f.copy(date = d) } }
             )
 
             ElimuTextField(
                 value = form.time,
                 onValueChange = { v -> onUpdateForm { f -> f.copy(time = v) } },
-                label = "Time",
-                placeholder = "e.g. 8:00 \u2013 8:40"
+                label = "Time (auto-filled from timetable when scheduled)",
+                placeholder = "e.g. 8:20 \u2013 9:00"
             )
+
+            if (learners.isNotEmpty()) {
+                val rollNote = if (todayPresent + todayAbsent > 0) {
+                    "Today's register: $todayPresent present, $todayAbsent absent (total ${learners.size})"
+                } else {
+                    "Class roster size: ${learners.size} learners"
+                }
+                Text(
+                    text = rollNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.teal,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -342,10 +368,11 @@ fun LessonPlansScreen(
                         " \u00B7 Roll: ${p.boys.toIntOrNull() ?: 0} boys, ${p.girls.toIntOrNull() ?: 0} girls"
                     } else ""
                     val timeBit = if (p.time.isNotBlank()) " \u00B7 ${p.time}" else ""
+                    val syncBit = if (p.syncStatus == "synced") " \u00B7 Synced" else " \u00B7 Device-only"
 
                     ElimuAccordionCard(
                         title = "${p.subStrand.ifBlank { "Untitled lesson" }} \u00B7 ${p.subject}",
-                        subtitle = "${p.date}$timeBit$roll",
+                        subtitle = "${p.date}$timeBit$roll$syncBit",
                         modifier = Modifier.padding(bottom = 8.dp)
                     ) {
                         ElimuDetailLine("Strand", p.strand)
@@ -367,17 +394,32 @@ fun LessonPlansScreen(
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             ElimuGhostButton(
-                                text = "Record this lesson",
-                                onClick = { onRecordFromPlan(p) }
+                                text = "Print / PDF",
+                                onClick = {
+                                    ElimuPrintUtils.printHtmlDocument(
+                                        context = context,
+                                        html = ElimuPrintUtils.lessonPlanPrintHtml(state.schoolName, state.user.orEmpty(), p),
+                                        documentName = "${p.className}-${p.subject}-lesson-plan",
+                                        landscape = false
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                             ElimuGhostButton(
-                                text = "Remove",
-                                onClick = { onDeletePlan(p.id) }
+                                text = "Record lesson",
+                                onClick = { onRecordFromPlan(p) },
+                                modifier = Modifier.weight(1f)
                             )
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        ElimuGhostButton(
+                            text = "Remove",
+                            onClick = { onDeletePlan(p.id) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }

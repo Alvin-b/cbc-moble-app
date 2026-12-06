@@ -69,17 +69,18 @@ object CurriculumData {
         SubjectInfo("lang_pp", "Language Activities"),
         SubjectInfo("math_pp", "Mathematical Activities"),
         SubjectInfo("env_pp", "Environmental Activities"),
-        SubjectInfo("psy_pp", "Psychomotor & Creative Activities"),
+        SubjectInfo("psy_pp", "Creative Activities"),
         SubjectInfo("rel_pp", "Religious Education Activities")
     )
 
     private val lowerPrimarySchemeSubjects: List<SubjectInfo> = listOf(
         SubjectInfo("eng_p", "English"),
         SubjectInfo("kis_p", "Kiswahili"),
+        SubjectInfo("indig_p", "Indigenous Language"),
         SubjectInfo("math_p", "Mathematics"),
         SubjectInfo("env_p", "Environmental Activities"),
-        SubjectInfo("rel_p", "Religious Education"),
-        SubjectInfo("crt_p", "Creative Arts & Movement")
+        SubjectInfo("crt_p", "Creative Activities"),
+        SubjectInfo("rel_p", "Religious Education")
     )
 
     private val upperPrimarySchemeSubjects: List<SubjectInfo> = listOf(
@@ -87,8 +88,10 @@ object CurriculumData {
         SubjectInfo("kis_p", "Kiswahili"),
         SubjectInfo("math_p", "Mathematics"),
         SubjectInfo("env_p", "Science & Technology"),
-        SubjectInfo("rel_p", "Religious Education"),
-        SubjectInfo("crt_p", "Creative Arts & Movement")
+        SubjectInfo("agri", "Agriculture & Nutrition"),
+        SubjectInfo("sost", "Social Studies"),
+        SubjectInfo("crt_p", "Creative Arts"),
+        SubjectInfo("rel_p", "Religious Education")
     )
 
     private val juniorSchoolSchemeSubjects: List<SubjectInfo> = listOf(
@@ -96,8 +99,8 @@ object CurriculumData {
         SubjectInfo("kis", "Kiswahili"),
         SubjectInfo("math", "Mathematics"),
         SubjectInfo("isci", "Integrated Science"),
+        SubjectInfo("agri", "Agriculture & Nutrition"),
         SubjectInfo("sost", "Social Studies"),
-        SubjectInfo("agri", "Agriculture"),
         SubjectInfo("ptech", "Pre-Technical Studies"),
         SubjectInfo("arts", "Creative Arts & Sports"),
         SubjectInfo("reled", "Religious Education")
@@ -109,7 +112,7 @@ object CurriculumData {
         SubjectInfo("kis", "Kiswahili"),
         SubjectInfo("isci", "Integrated Science"),
         SubjectInfo("sost", "Social Studies"),
-        SubjectInfo("agri", "Agriculture")
+        SubjectInfo("agri", "Agriculture & Nutrition")
     )
 
     fun subjectsForClass(className: String): List<SubjectInfo> =
@@ -137,8 +140,9 @@ object CurriculumData {
         subjects.firstOrNull { it.name.equals(norm, ignoreCase = true) }?.let { return it.name }
         return when {
             "math" in norm -> subjects.firstOrNull { "math" in it.name.lowercase() }
-            "english" in norm || "literacy" in norm -> subjects.firstOrNull { "english" in it.name.lowercase() || "language" in it.name.lowercase() }
-            "kiswahili" in norm || "indigenous" in norm -> subjects.firstOrNull { "kiswahili" in it.name.lowercase() || "language" in it.name.lowercase() }
+            "english" in norm || "literacy" in norm -> subjects.firstOrNull { "english" in it.name.lowercase() || "language activities" in it.name.lowercase() }
+            "indigenous" in norm -> subjects.firstOrNull { "indigenous" in it.name.lowercase() } ?: subjects.firstOrNull { "kiswahili" in it.name.lowercase() }
+            "kiswahili" in norm -> subjects.firstOrNull { "kiswahili" in it.name.lowercase() || "language" in it.name.lowercase() }
             "science" in norm -> subjects.firstOrNull { "science" in it.name.lowercase() }
             "environment" in norm -> subjects.firstOrNull { "environment" in it.name.lowercase() }
             "agri" in norm -> subjects.firstOrNull { "agri" in it.name.lowercase() }
@@ -150,7 +154,7 @@ object CurriculumData {
         }?.name ?: subjects.firstOrNull()?.name ?: "Mathematics"
     }
 
-    /** Verified KICD/Ministry weekly allocations; null means teacher choice. */
+    /** KICD PWPER rationalized weekly lesson allocations; null means teacher choice. */
     fun recommendedLessonsPerWeek(className: String, subject: String): Int? {
         val grade = ElimuUtils.gradeOf(className)
         return when (grade) {
@@ -158,24 +162,42 @@ object CurriculumData {
                 "Language Activities" to 5,
                 "Mathematical Activities" to 5,
                 "Environmental Activities" to 5,
-                "Psychomotor & Creative Activities" to 8,
-                "Religious Education Activities" to 1
+                "Creative Activities" to 6,
+                "Psychomotor & Creative Activities" to 6,
+                "Religious Education Activities" to 3
             )[subject]
             "Grade 1", "Grade 2", "Grade 3" -> mapOf(
-                "English" to 3, "Kiswahili" to 3, "Mathematics" to 5,
-                "Environmental Activities" to 5, "Religious Education" to 3,
-                "Creative Arts & Movement" to 8
+                "English" to 5,
+                "Kiswahili" to 4,
+                "Indigenous Language" to 2,
+                "Mathematics" to 5,
+                "Environmental Activities" to 4,
+                "Creative Activities" to 6,
+                "Creative Arts & Movement" to 6,
+                "Religious Education" to 3
             )[subject]
             "Grade 4", "Grade 5", "Grade 6" -> mapOf(
-                "English" to 4, "Kiswahili" to 4, "Mathematics" to 5,
-                "Science & Technology" to 4, "Religious Education" to 3,
-                "Creative Arts & Movement" to 8
+                "English" to 5,
+                "Kiswahili" to 4,
+                "Mathematics" to 5,
+                "Science & Technology" to 4,
+                "Agriculture & Nutrition" to 4,
+                "Social Studies" to 3,
+                "Creative Arts" to 6,
+                "Creative Arts & Movement" to 6,
+                "Religious Education" to 3
             )[subject]
             "Grade 7", "Grade 8", "Grade 9" -> mapOf(
-                "English" to 5, "Kiswahili" to 4, "Mathematics" to 5,
-                "Integrated Science" to 4, "Social Studies" to 3,
-                "Agriculture" to 3, "Pre-Technical Studies" to 4,
-                "Religious Education" to 3
+                "English" to 5,
+                "Kiswahili" to 4,
+                "Mathematics" to 5,
+                "Integrated Science" to 5,
+                "Agriculture & Nutrition" to 4,
+                "Agriculture" to 4,
+                "Social Studies" to 4,
+                "Pre-Technical Studies" to 4,
+                "Creative Arts & Sports" to 5,
+                "Religious Education" to 4
             )[subject]
             else -> null
         }
@@ -1374,7 +1396,7 @@ object CurriculumData {
             "Language Activities" -> "Language Activities"
             "Mathematical Activities", "Mathematics" -> "Mathematical Activities"
             "Environmental Activities" -> "Environmental Activities"
-            "Psychomotor & Creative Activities", "Creative Arts" -> "Creative Arts"
+            "Creative Activities", "Psychomotor & Creative Activities", "Creative Arts" -> "Creative Arts"
             "Religious Education Activities", "Christian Religious Education" -> "Christian Religious Education"
             else -> subject
         }
@@ -1383,22 +1405,20 @@ object CurriculumData {
     private fun curriculumSubjectId(grade: String, subject: String): String? = when (curriculumGrade(grade)) {
         "PP1", "PP2" -> when (subject.trim()) {
             "Language Activities" -> "lang_pp"
-            // The KICD bundle labels these pre-primary records with the
-            // primary subject IDs even though the mobile subject catalog
-            // uses the clearer *_pp IDs for display and allocations.
             "Mathematical Activities", "Mathematics" -> "math_p"
             "Environmental Activities" -> "env_p"
-            "Psychomotor & Creative Activities", "Creative Arts" -> "crt_p"
+            "Creative Activities", "Psychomotor & Creative Activities", "Creative Arts" -> "crt_p"
             "Religious Education Activities", "Christian Religious Education" -> "rel_p"
             else -> null
         }
         "Grade 1", "Grade 2", "Grade 3" -> when (subject.trim()) {
             "English" -> "eng_p"
             "Kiswahili" -> "kis_p"
+            "Indigenous Language" -> "indig_p"
             "Mathematics" -> "math_p"
             "Environmental Activities" -> "env_p"
             "Religious Education" -> "rel_p"
-            "Creative Arts & Movement" -> "crt_p"
+            "Creative Activities", "Creative Arts & Movement" -> "crt_p"
             else -> null
         }
         "Grade 4", "Grade 5", "Grade 6" -> when (subject.trim()) {
@@ -1406,8 +1426,10 @@ object CurriculumData {
             "Kiswahili" -> "kis_p"
             "Mathematics" -> "math_p"
             "Science & Technology" -> "env_p"
+            "Agriculture & Nutrition", "Agriculture" -> "agri"
+            "Social Studies" -> "sost"
             "Religious Education" -> "rel_p"
-            "Creative Arts & Movement" -> "crt_p"
+            "Creative Arts", "Creative Arts & Movement" -> "crt_p"
             else -> null
         }
         "Grade 7", "Grade 8", "Grade 9" -> when (subject.trim()) {
@@ -1416,13 +1438,39 @@ object CurriculumData {
             "Mathematics" -> "math"
             "Integrated Science" -> "isci"
             "Social Studies" -> "sost"
-            "Agriculture" -> "agri"
+            "Agriculture & Nutrition", "Agriculture" -> "agri"
             "Pre-Technical Studies" -> "ptech"
             "Creative Arts & Sports" -> "arts"
             "Religious Education" -> "reled"
             else -> null
         }
         else -> null
+    }
+
+    fun pathwayCategoryFor(subjectNameOrCode: String): String {
+        val norm = subjectNameOrCode.trim().lowercase()
+        return when {
+            norm in setOf("math", "math_p", "math_pp", "isci", "ptech", "agri") ||
+                "math" in norm || "science" in norm || "pre-tech" in norm || "agri" in norm -> "STEM"
+            norm in setOf("arts", "crt_p", "psy_pp") ||
+                "creative" in norm || "art" in norm || "sport" in norm -> "Arts & Sports Science"
+            else -> "Social Sciences"
+        }
+    }
+
+    fun remediationSuggestionsFor(grade: String, subjectName: String): List<String> {
+        val items = curriculumFor(grade, subjectName)
+        val fromKicd = items.flatMap { it.experiences }
+            .map { it.trim().removePrefix("•").trim() }
+            .filter { it.length in 15..160 }
+            .distinct()
+            .take(3)
+        if (fromKicd.isNotEmpty()) return fromKicd
+        return listOf(
+            "Pair learner with a peer buddy for guided practice in $subjectName.",
+            "Use concrete everyday objects at school and home to reinforce core skills.",
+            "Give short oral check-ins and immediate encouraging feedback."
+        )
     }
 
     fun curriculumFor(grade: String, subject: String): List<CurriculumItem> {
@@ -1491,7 +1539,7 @@ object CurriculumData {
                     SchemeEntry(
                         id = "seed_sch_$i",
                         className = "Grade 7 Eta",
-                        subject = "Agriculture",
+                        subject = "Agriculture & Nutrition",
                         week = "Week $i",
                         weekNum = i,
                         lesson = "",

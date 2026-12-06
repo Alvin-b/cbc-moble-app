@@ -22,10 +22,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.CurriculumData
+import com.example.data.ElimuPrintUtils
 import com.example.data.ElimuUtils
 import com.example.data.RecordFormState
 import com.example.ui.ElimuUiState
@@ -58,6 +60,7 @@ fun RecordsScreen(
     onDeleteRecord: (String) -> Unit
 ) {
     val c = ElimuTheme.colors
+    val context = LocalContext.current
     val form = state.recordForm
     val grade = ElimuUtils.gradeOf(state.selectedClass)
     val subjects = CurriculumData.subjectsForClass(state.selectedClass)
@@ -137,6 +140,28 @@ fun RecordsScreen(
 
             ElimuSectionTitle(title = "Records (${list.size})")
 
+            if (list.isNotEmpty()) {
+                ElimuGhostButton(
+                    text = "Print records (landscape PDF)",
+                    onClick = {
+                        ElimuPrintUtils.printHtmlDocument(
+                            context = context,
+                            html = ElimuPrintUtils.recordsOfWorkPrintHtml(
+                                school = state.schoolName,
+                                teacher = state.user.orEmpty(),
+                                className = state.selectedClass,
+                                subject = subj,
+                                term = state.activeTerm,
+                                records = list
+                            ),
+                            documentName = "${state.selectedClass}-${subj}-records-of-work",
+                            landscape = true
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+            }
+
             if (list.isEmpty()) {
                 Text(
                     text = "No records yet for this subject.",
@@ -158,16 +183,26 @@ fun RecordsScreen(
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = c.ink
                             )
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = c.surf2
-                            ) {
-                                Text(
-                                    text = e.status,
-                                    fontSize = 12.sp,
-                                    color = c.ink,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                                )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(shape = RoundedCornerShape(8.dp), color = c.surf2) {
+                                    Text(
+                                        text = if (e.syncStatus == "synced") "Synced" else "Device-only",
+                                        fontSize = 11.sp,
+                                        color = if (e.syncStatus == "synced") c.ok else c.mute,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = c.surf2
+                                ) {
+                                    Text(
+                                        text = e.status,
+                                        fontSize = 12.sp,
+                                        color = c.ink,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                                    )
+                                }
                             }
                         }
 

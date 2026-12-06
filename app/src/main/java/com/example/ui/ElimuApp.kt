@@ -79,6 +79,7 @@ import com.example.ui.screens.RegisterScreen
 import com.example.ui.screens.ReportsScreen
 import com.example.ui.screens.SchemesScreen
 import com.example.ui.screens.ServicesScreen
+import com.example.ui.screens.SupportScreen
 import com.example.ui.screens.TodayScreen
 import com.example.ui.screens.TimetableScreen
 import com.example.ui.theme.ElimuTheme
@@ -96,6 +97,7 @@ object ElimuRoutes {
     const val REPORTS = "reports"
     const val SCHEMES = "schemes"
     const val TIMETABLE = "timetable"
+    const val SUPPORT = "support"
 
     val topLevelTabs = setOf(TODAY, REGISTER, MARKS, SERVICES, ME)
 }
@@ -165,7 +167,8 @@ fun ElimuApp(
                     ElimuRoutes.RECORDS,
                     ElimuRoutes.REPORTS,
                     ElimuRoutes.SCHEMES,
-                    ElimuRoutes.TIMETABLE -> ElimuRoutes.SERVICES
+                    ElimuRoutes.TIMETABLE,
+                    ElimuRoutes.SUPPORT -> ElimuRoutes.SERVICES
                     else -> currentRoute
                 }
 
@@ -415,6 +418,7 @@ private fun ElimuNavHost(
                 learnersCount = state.learnersForClass(state.selectedClass).size,
                 todayCounts = viewModel.countsFor(),
                 timetable = state.timetable,
+                supportCount = viewModel.learnersNeedingSupport(state.selectedClass).size,
                 onSelectClass = viewModel::selectClass,
                 onNavigate = { route -> navigateToRoute(navController, route) },
                 onPlanLesson = { subjLabel ->
@@ -454,6 +458,8 @@ private fun ElimuNavHost(
                 onSelectSubject = viewModel::selectSubjectCode,
                 onScoreChange = viewModel::updateScore,
                 onSelectRubric = viewModel::setRubricLevel,
+                onSbaScoreChange = viewModel::updateSbaScore,
+                onSelectSbaRubric = viewModel::setSbaRubricLevel,
                 onSaveMarks = viewModel::saveMarks,
                 onProfileClick = goProfile
             )
@@ -477,6 +483,7 @@ private fun ElimuNavHost(
                 },
                 onTermChange = viewModel::setActiveTerm,
                 onThemeChange = viewModel::setThemeMode,
+                onSyncWork = viewModel::syncPendingClassroomWork,
                 onLogout = viewModel::logout
             )
         }
@@ -487,7 +494,7 @@ private fun ElimuNavHost(
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
-                onAddObservation = viewModel::addObservation,
+                onAddObservation = { idx, note, category -> viewModel.addObservation(idx, note, category) },
                 onPromoteToEvidence = { obs ->
                     viewModel.prepareEvidenceFromObservation(obs)
                     navigateToRoute(navController, ElimuRoutes.EVIDENCE)
@@ -502,7 +509,19 @@ private fun ElimuNavHost(
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
                 onAddEvidence = viewModel::addEvidence,
+                onAddBatchChecklist = viewModel::addBatchChecklistEvidence,
                 onClearPrefill = viewModel::clearEvidencePrefill
+            )
+        }
+
+        composable(ElimuRoutes.SUPPORT) {
+            SupportScreen(
+                state = state,
+                supportLearners = viewModel.learnersNeedingSupport(state.selectedClass),
+                onSelectClass = viewModel::selectClass,
+                onProfileClick = goProfile,
+                onBack = goBackToServices,
+                onLogObservation = { navigateToRoute(navController, ElimuRoutes.OBS) }
             )
         }
 

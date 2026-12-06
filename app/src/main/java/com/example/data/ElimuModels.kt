@@ -52,7 +52,9 @@ data class ObservationItem(
     val learnerName: String,
     val note: String,
     val dateDisplay: String,
-    val learnerId: String = ""
+    val learnerId: String = "",
+    val category: String = "",
+    val syncStatus: String = "local"
 )
 
 data class EvidenceItem(
@@ -71,7 +73,32 @@ data class EvidenceItem(
     val nextStep: String,
     val date: String,
     val syncStatus: String = "local",
-    val learnerId: String = ""
+    val learnerId: String = "",
+    val photoPath: String = "",
+    val isCsl: Boolean = false,
+    val criteriaSummary: String = ""
+)
+
+data class SupportLearnerSummary(
+    val learnerIndex: Int,
+    val learnerId: String,
+    val learnerName: String,
+    val average: Int?,
+    val overallLevel: String,
+    val subBand: String,
+    val weakAreas: List<String>,
+    val suggestedActivities: List<String>,
+    val attendancePercent: Int
+)
+
+data class CbePathwaySummary(
+    val stemAvg: Int?,
+    val socialAvg: Int?,
+    val artsAvg: Int?,
+    val recommendedPathway: String,
+    val cslCount: Int,
+    val sbaAvg: Int?,
+    val kjseaProjectedAvg: Int?
 )
 
 data class SchemeEntry(
@@ -120,7 +147,8 @@ data class LessonPlanEntry(
     val schemeId: String = "",
     val term: String = "Term 3",
     val weekNum: Int = 0,
-    val lessonNum: Int = 0
+    val lessonNum: Int = 0,
+    val syncStatus: String = "local"
 )
 
 data class RecordOfWorkEntry(
@@ -142,7 +170,8 @@ data class RecordOfWorkEntry(
     val subStrand: String = "",
     val classSize: String = "",
     val absences: String = "",
-    val homework: String = ""
+    val homework: String = "",
+    val syncStatus: String = "local"
 )
 
 data class SchemeFormState(
@@ -232,11 +261,49 @@ object ElimuUtils {
         }
     }
 
-    fun levelFullName(level: String): String = when (level) {
+    fun subBandLevel(score: Int?): String {
+        if (score == null) return ""
+        return when {
+            score >= 90 -> "EE1"
+            score >= 75 -> "EE2"
+            score >= 62 -> "ME1"
+            score >= 50 -> "ME2"
+            score >= 38 -> "AE1"
+            score >= 25 -> "AE2"
+            score >= 12 -> "BE1"
+            else -> "BE2"
+        }
+    }
+
+    fun subBandScore(level: String): Int? = when (level.trim().uppercase()) {
+        "EE" -> 88
+        "ME" -> 65
+        "AE" -> 40
+        "BE" -> 20
+        "EE1" -> 95
+        "EE2" -> 82
+        "ME1" -> 68
+        "ME2" -> 55
+        "AE1" -> 43
+        "AE2" -> 30
+        "BE1" -> 18
+        "BE2" -> 6
+        else -> null
+    }
+
+    fun levelFullName(level: String): String = when (level.uppercase()) {
         "EE" -> "Exceeding expectations"
+        "EE1" -> "Exceeding expectations 1 (Exceptional)"
+        "EE2" -> "Exceeding expectations 2 (High)"
         "ME" -> "Meeting expectations"
+        "ME1" -> "Meeting expectations 1 (Strong)"
+        "ME2" -> "Meeting expectations 2 (Standard)"
         "AE" -> "Approaching expectations"
+        "AE1" -> "Approaching expectations 1 (Developing)"
+        "AE2" -> "Approaching expectations 2 (Emerging)"
         "BE" -> "Below expectations"
+        "BE1" -> "Below expectations 1 (Foundational)"
+        "BE2" -> "Below expectations 2 (Needs intensive support)"
         else -> ""
     }
 

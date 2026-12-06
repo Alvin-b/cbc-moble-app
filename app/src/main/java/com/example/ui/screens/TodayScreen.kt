@@ -95,6 +95,7 @@ fun TodayScreen(
     learnersCount: Int,
     todayCounts: AttendanceCounts,
     timetable: List<TimetableEntry>,
+    supportCount: Int = 0,
     onSelectClass: (String) -> Unit,
     onNavigate: (String) -> Unit,
     onPlanLesson: (String) -> Unit,
@@ -285,6 +286,40 @@ fun TodayScreen(
                     }
                 }
                 if (rowIdx == 0) Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            if (supportCount > 0) {
+                Spacer(modifier = Modifier.height(12.dp))
+                ElimuCard(
+                    onClick = { onNavigate("support") },
+                    borderColor = c.warn.copy(alpha = 0.45f),
+                    modifier = Modifier.testTag("today_support_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "$supportCount learner${if (supportCount > 1) "s" else ""} need support (AE/BE)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.warn
+                            )
+                            Text(
+                                text = "Tap for KICD remediation activities & parent briefs",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.mute
+                            )
+                        }
+                        Text(
+                            text = "Open",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = c.teal
+                        )
+                    }
+                }
             }
 
             val dow = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)

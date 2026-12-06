@@ -214,6 +214,96 @@ class ElimuBackendClient(
         request("/api/schemes", "DELETE", JSONObject().put("id", id).toString())
     }
 
+    suspend fun syncLessonPlans(items: List<LessonPlanEntry>): SyncBatchOutcome =
+        syncBatch("/api/lesson-plans/sync", items.map { p ->
+            JSONObject()
+                .put("id", p.id)
+                .put("stream", p.className)
+                .put("subject", p.subject)
+                .put("date", p.date)
+                .put("time", p.time)
+                .put("strand", p.strand)
+                .put("subStrand", p.subStrand)
+                .put("outcomes", p.outcomes)
+                .put("kiq", p.kiq)
+                .put("competencies", p.competencies)
+                .put("values", p.values)
+                .put("pcis", p.pcis)
+                .put("resources", p.resources)
+                .put("assessment", p.assessment)
+                .put("reflection", p.reflection)
+                .put("schemeId", p.schemeId)
+                .put("term", p.term)
+                .put("weekNum", p.weekNum)
+                .put("lessonNum", p.lessonNum)
+        })
+
+    suspend fun syncRecords(items: List<RecordOfWorkEntry>): SyncBatchOutcome =
+        syncBatch("/api/records-of-work/sync", items.map { r ->
+            JSONObject()
+                .put("id", r.id)
+                .put("stream", r.className)
+                .put("subject", r.subject)
+                .put("week", r.week)
+                .put("weekNum", r.weekNum)
+                .put("date", r.date)
+                .put("lesson", r.lesson)
+                .put("status", r.status)
+                .put("strand", r.strand)
+                .put("work", r.work)
+                .put("reflect", r.reflect)
+                .put("signed", r.signed)
+                .put("schemeId", r.schemeId)
+                .put("homework", r.homework)
+        })
+
+    suspend fun syncEvidence(items: List<EvidenceItem>): SyncBatchOutcome =
+        syncBatch("/api/evidence/sync", items.map { ev ->
+            JSONObject()
+                .put("id", ev.id)
+                .put("stream", ev.className)
+                .put("learnerId", ev.learnerId)
+                .put("learnerName", ev.learnerName)
+                .put("learningArea", ev.learningArea)
+                .put("activity", ev.activity)
+                .put("tool", ev.tool)
+                .put("competency", ev.competency)
+                .put("value", ev.value)
+                .put("level", ev.level)
+                .put("evidence", ev.evidence)
+                .put("feedback", ev.feedback)
+                .put("reflection", ev.reflection)
+                .put("nextStep", ev.nextStep)
+                .put("isCsl", ev.isCsl)
+                .put("date", ev.date)
+        })
+
+    suspend fun syncObservations(items: List<ObservationItem>): SyncBatchOutcome =
+        syncBatch("/api/observations/sync", items.map { o ->
+            JSONObject()
+                .put("id", o.id)
+                .put("stream", o.className)
+                .put("learnerId", o.learnerId)
+                .put("learnerName", o.learnerName)
+                .put("note", o.note)
+                .put("category", o.category)
+                .put("dateDisplay", o.dateDisplay)
+        })
+
+    private suspend fun syncBatch(path: String, jsonItems: List<JSONObject>): SyncBatchOutcome = withContext(Dispatchers.IO) {
+        if (jsonItems.isEmpty()) return@withContext SyncBatchOutcome(syncedCount = 0, unsupported = false)
+        try {
+            request(path, "POST", JSONObject().put("items", JSONArray(jsonItems)).toString())
+            SyncBatchOutcome(syncedCount = jsonItems.size, unsupported = false)
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) {
+                SyncBatchOutcome(syncedCount = 0, unsupported = true)
+            } else {
+                throw err
+            }
+        }
+    }
+
     suspend fun logout() = withContext(Dispatchers.IO) {
         try {
             if (!token.isNullOrBlank()) request("/api/auth/logout", "POST", "{}")
@@ -358,3 +448,4 @@ data class SchemeCalendar(
 }
 
 data class SchemeSaveResult(val created: Int, val skipped: Int, val repaired: Int)
+data class SyncBatchOutcome(val syncedCount: Int, val unsupported: Boolean)

@@ -50,6 +50,7 @@ fun MeScreen(
     onSelectClass: (String) -> Unit,
     onTermChange: (String) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
+    onSyncWork: () -> Unit,
     onLogout: () -> Unit
 ) {
     val c = ElimuTheme.colors
@@ -79,7 +80,7 @@ fun MeScreen(
         ) {
             ElimuPageHeader(
                 title = state.user.orEmpty(),
-                subtitle = "ElimuTrack School \u00B7 Teacher",
+                subtitle = "${state.schoolName.ifBlank { "ElimuTrack School" }} \u00B7 Teacher",
                 selectedClass = state.selectedClass,
                 userName = state.user.orEmpty(),
                 onSelectClass = onSelectClass,
@@ -145,7 +146,30 @@ fun MeScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            ElimuSectionTitle(title = "Classroom sync")
+
+            val pending = state.pendingSyncCount()
+            Text(
+                text = when {
+                    pending == 0 -> "All lesson plans, records, observations & portfolio evidence are synced or clear."
+                    state.backendConnected -> "$pending device-only classroom item${if (pending > 1) "s" else ""} ready to sync."
+                    else -> "$pending classroom item${if (pending > 1) "s" else ""} stored safely on this device."
+                },
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                color = c.mute,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            if (state.backendConnected) {
+                ElimuGhostButton(
+                    text = if (state.isSyncingWork) "Syncing\u2026" else "Sync classroom work",
+                    onClick = { if (!state.isSyncingWork) onSyncWork() },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "sync_classroom_work_button"
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
 
             ElimuGhostButton(
                 text = "Sign out",

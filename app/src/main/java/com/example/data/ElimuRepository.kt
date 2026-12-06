@@ -30,6 +30,7 @@ data class PersistedAppState(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val attendance: Map<String, AttendanceStatus> = if (BuildConfig.DEBUG) CurriculumData.seedAttendance() else emptyMap(),
     val marks: Map<String, Int?> = if (BuildConfig.DEBUG) CurriculumData.seedMarks() else emptyMap(),
+    val sbaMarks: Map<String, Int?> = emptyMap(),
     val observations: List<ObservationItem> = emptyList(),
     val evidence: List<EvidenceItem> = emptyList(),
     val schemes: List<SchemeEntry> = if (BuildConfig.DEBUG) CurriculumData.seedSchemes() else emptyList(),
@@ -112,6 +113,12 @@ class ElimuRepository(private val context: Context) {
         }
         root.put("marks", marksObj)
 
+        val sbaObj = JSONObject()
+        state.sbaMarks.forEach { (k, v) ->
+            if (v != null) sbaObj.put(k, v) else sbaObj.put(k, JSONObject.NULL)
+        }
+        root.put("sbaMarks", sbaObj)
+
         val obsArr = JSONArray()
         state.observations.forEach { o ->
             obsArr.put(
@@ -122,6 +129,8 @@ class ElimuRepository(private val context: Context) {
                     put("learnerId", o.learnerId)
                     put("note", o.note)
                     put("dateDisplay", o.dateDisplay)
+                    put("category", o.category)
+                    put("syncStatus", o.syncStatus)
                 }
             )
         }
@@ -146,6 +155,9 @@ class ElimuRepository(private val context: Context) {
                 put("nextStep", item.nextStep)
                 put("date", item.date)
                 put("syncStatus", item.syncStatus)
+                put("photoPath", item.photoPath)
+                put("isCsl", item.isCsl)
+                put("criteriaSummary", item.criteriaSummary)
             })
         }
         root.put("evidence", evidenceArr)
@@ -206,6 +218,7 @@ class ElimuRepository(private val context: Context) {
                     put("term", p.term)
                     put("weekNum", p.weekNum)
                     put("lessonNum", p.lessonNum)
+                    put("syncStatus", p.syncStatus)
                 }
             )
         }
@@ -234,6 +247,7 @@ class ElimuRepository(private val context: Context) {
                     put("classSize", r.classSize)
                     put("absences", r.absences)
                     put("homework", r.homework)
+                    put("syncStatus", r.syncStatus)
                 }
             )
         }
@@ -324,6 +338,14 @@ class ElimuRepository(private val context: Context) {
             marks.putAll(CurriculumData.seedMarks())
         }
 
+        val sbaMarks = LinkedHashMap<String, Int?>()
+        if (root.has("sbaMarks")) {
+            val sbaObj = root.getJSONObject("sbaMarks")
+            sbaObj.keys().forEach { k ->
+                sbaMarks[k] = if (sbaObj.isNull(k)) null else sbaObj.optInt(k)
+            }
+        }
+
         val observations = mutableListOf<ObservationItem>()
         if (root.has("observations")) {
             val arr = root.getJSONArray("observations")
@@ -336,7 +358,9 @@ class ElimuRepository(private val context: Context) {
                         learnerName = o.optString("learnerName"),
                         note = o.optString("note"),
                         dateDisplay = o.optString("dateDisplay"),
-                        learnerId = o.optString("learnerId")
+                        learnerId = o.optString("learnerId"),
+                        category = o.optString("category"),
+                        syncStatus = o.optString("syncStatus", "local")
                     )
                 )
             }
@@ -363,7 +387,10 @@ class ElimuRepository(private val context: Context) {
                     nextStep = item.optString("nextStep"),
                     date = item.optString("date"),
                     syncStatus = item.optString("syncStatus", "local"),
-                    learnerId = item.optString("learnerId")
+                    learnerId = item.optString("learnerId"),
+                    photoPath = item.optString("photoPath"),
+                    isCsl = item.optBoolean("isCsl", false),
+                    criteriaSummary = item.optString("criteriaSummary")
                 ))
             }
         }
@@ -431,7 +458,8 @@ class ElimuRepository(private val context: Context) {
                         schemeId = p.optString("schemeId"),
                         term = p.optString("term", "Term 3"),
                         weekNum = p.optInt("weekNum"),
-                        lessonNum = p.optInt("lessonNum")
+                        lessonNum = p.optInt("lessonNum"),
+                        syncStatus = p.optString("syncStatus", "local")
                     )
                 )
             }
@@ -462,7 +490,8 @@ class ElimuRepository(private val context: Context) {
                         subStrand = r.optString("subStrand"),
                         classSize = r.optString("classSize"),
                         absences = r.optString("absences"),
-                        homework = r.optString("homework")
+                        homework = r.optString("homework"),
+                        syncStatus = r.optString("syncStatus", "local")
                     )
                 )
             }
@@ -515,6 +544,7 @@ class ElimuRepository(private val context: Context) {
             themeMode = themeMode,
             attendance = att,
             marks = marks,
+            sbaMarks = sbaMarks,
             observations = observations,
             evidence = evidence,
             schemes = schemes,

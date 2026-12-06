@@ -40,16 +40,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.CurriculumData
+import com.example.data.ElimuPrintUtils
 import com.example.data.ElimuUtils
+import com.example.data.ReportCardPrintData
 import com.example.ui.ElimuUiState
 import com.example.ui.ReportCardSummary
 import com.example.ui.components.ElimuAvatar
 import com.example.ui.components.ElimuBackLink
 import com.example.ui.components.ElimuCard
+import com.example.ui.components.ElimuGhostButton
 import com.example.ui.components.ElimuLevelBadge
 import com.example.ui.components.ElimuPageHeader
 import com.example.ui.components.ElimuPrimaryButton
@@ -69,6 +72,7 @@ fun ReportsScreen(
     onSaveComment: (Int, String) -> Unit
 ) {
     val c = ElimuTheme.colors
+    val context = LocalContext.current
     var selectedLearnerIndex by remember(state.selectedClass) { mutableStateOf<Int?>(null) }
     val learners = state.learnersForClass(state.selectedClass)
 
@@ -145,7 +149,7 @@ fun ReportsScreen(
                                             color = c.ink
                                         )
                                         Text(
-                                            text = if (summary.average == null) "No marks yet" else "Average ${summary.average}",
+                                            text = if (summary.average == null) "No marks yet" else "Avg ${summary.average}% \u00B7 ${summary.subBand}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = c.mute
                                         )
@@ -155,7 +159,7 @@ fun ReportsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    ElimuLevelBadge(level = summary.overallLevel)
+                                    ElimuLevelBadge(level = summary.subBand.ifEmpty { summary.overallLevel })
                                     Icon(
                                         imageVector = Icons.Rounded.ChevronRight,
                                         contentDescription = null,
@@ -210,7 +214,6 @@ fun ReportsScreen(
                         classOptions = state.availableClasses()
                     )
 
-                    // Gradient report card banner (.rch)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -221,7 +224,7 @@ fun ReportsScreen(
                     ) {
                         Column {
                             Text(
-                                text = "ElimuTrack School \u00B7 ${state.activeTerm}",
+                                text = "${state.schoolName.ifBlank { "ElimuTrack School" }} \u00B7 ${state.activeTerm}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.85f)
                             )
@@ -240,10 +243,15 @@ fun ReportsScreen(
                         }
                     }
 
+                    val overallDisplay = when {
+                        summary.overallLevel.isEmpty() -> "\u2013"
+                        summary.subBand.isNotBlank() -> "${summary.overallLevel} (${summary.subBand})"
+                        else -> summary.overallLevel
+                    }
                     ElimuSummaryRow(
                         items = listOf(
                             (summary.average?.toString() ?: "\u2013") to "Average",
-                            summary.overallLevel.ifEmpty { "\u2013" } to "Overall level",
+                            overallDisplay to "KNEC Band",
                             "${summary.attendancePercent}%" to "Attendance"
                         )
                     )
@@ -253,7 +261,9 @@ fun ReportsScreen(
                             if (idx > 0) {
                                 HorizontalDivider(color = c.line, thickness = 1.dp)
                             }
-                            val level = ElimuUtils.performanceLevel(score)
+                            val sbaScore = summary.sbaRows.getOrNull(idx)?.second
+                            val sub = ElimuUtils.subBandLevel(score)
+                            val badge = sub.ifEmpty { ElimuUtils.performanceLevel(score) }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -261,30 +271,38 @@ fun ReportsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(
-                                    text = subjectName,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = c.ink,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = subjectName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = c.ink
+                                    )
+                                    if (sbaScore != null) {
+                                        Text(
+                                            text = "SBA Project: $sbaScore%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = c.teal
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = score?.toString() ?: "\u2013",
                                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
                                     color = c.ink
                                 )
-                                ElimuLevelBadge(level = level)
+                                ElimuLevelBadge(level = badge)
                             }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    val levelSuffix = ElimuUtils.levelFullName(summary.overallLevel)
+                    val levelSuffix = ElimuUtils.levelFullName(summary.subBand.ifEmpty { summary.overallLevel })
                         .takeIf { it.isNotEmpty() }
                         ?.let { ". Overall: $it" }
                         .orEmpty()
                     Text(
-                        text = "EE Exceeding \u00B7 ME Meeting \u00B7 AE Approaching \u00B7 BE Below expectations$levelSuffix",
+                        text = "EE1\u2013EE2 Exceeding \u00B7 ME1\u2013ME2 Meeting \u00B7 AE1\u2013AE2 Approaching \u00B7 BE1\u2013BE2 Below$levelSuffix",
                         style = MaterialTheme.typography.bodySmall,
                         color = c.mute,
                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
@@ -295,6 +313,60 @@ fun ReportsScreen(
                         color = c.mute,
                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
                     )
+
+                    summary.pathwaySummary?.let { pathway ->
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ElimuCard {
+                            Text(
+                                text = "Senior School Pathway Readiness (Grades 7\u20139)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.ink
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Recommended Track: ${pathway.recommendedPathway}",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.teal
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "STEM: ${pathway.stemAvg ?: "\u2013"}% \u00B7 Social Sciences: ${pathway.socialAvg ?: "\u2013"}% \u00B7 Arts & Sports: ${pathway.artsAvg ?: "\u2013"}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.ink
+                            )
+                            Text(
+                                text = "CSL Activities: ${pathway.cslCount}${pathway.kjseaProjectedAvg?.let { " \u00B7 CBA/SBA Readiness Index: $it%" } ?: ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.mute,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (summary.weakAreas.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        ElimuCard(borderColor = c.warn.copy(alpha = 0.5f)) {
+                            Text(
+                                text = "Intervention & Home Practice (PE&E)",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = c.warn
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Areas needing support: ${summary.weakAreas.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.ink
+                            )
+                            summary.remediationTips.forEach { tip ->
+                                Text(
+                                    text = "\u2022 $tip",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.mute,
+                                    modifier = Modifier.padding(top = 3.dp)
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
@@ -336,7 +408,7 @@ fun ReportsScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "${ev.learningArea.ifBlank { "Learning area" }} \u00B7 ${ev.tool}",
+                                        text = "${ev.learningArea.ifBlank { "Learning area" }} \u00B7 ${ev.tool}${if (ev.isCsl) " \u00B7 CSL" else ""}",
                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = c.teal,
                                         modifier = Modifier.weight(1f)
@@ -387,6 +459,75 @@ fun ReportsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         testTag = "save_report_comment_button"
                     )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ElimuGhostButton(
+                            text = "Print Report PDF",
+                            onClick = {
+                                val combinedRows = summary.subjectRows.mapIndexed { idx, (sName, score) ->
+                                    Triple(sName, score, summary.sbaRows.getOrNull(idx)?.second)
+                                }
+                                val printData = ReportCardPrintData(
+                                    schoolName = state.schoolName,
+                                    teacherName = state.user.orEmpty(),
+                                    className = state.selectedClass,
+                                    learnerName = learnerName,
+                                    term = state.activeTerm,
+                                    average = summary.average,
+                                    overallLevel = summary.overallLevel,
+                                    subBand = summary.subBand,
+                                    attendancePercent = summary.attendancePercent,
+                                    presentDays = summary.presentDays,
+                                    recordedDays = summary.recordedDays,
+                                    subjectRows = combinedRows,
+                                    competencies = summary.demonstratedCompetencies,
+                                    values = summary.demonstratedValues,
+                                    evidenceItems = summary.evidenceItems,
+                                    pathway = summary.pathwaySummary,
+                                    supportTips = summary.remediationTips,
+                                    teacherComment = commentText
+                                )
+                                ElimuPrintUtils.printHtmlDocument(
+                                    context = context,
+                                    html = ElimuPrintUtils.reportCardPrintHtml(printData),
+                                    documentName = "${learnerName}-report-card",
+                                    landscape = false
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "print_report_card_button"
+                        )
+                        ElimuGhostButton(
+                            text = "Share Parent Brief",
+                            onClick = {
+                                val brief = ElimuPrintUtils.parentProgressBriefText(
+                                    school = state.schoolName,
+                                    className = state.selectedClass,
+                                    learnerName = learnerName,
+                                    term = state.activeTerm,
+                                    average = summary.average,
+                                    overallLevel = summary.overallLevel,
+                                    subBand = summary.subBand,
+                                    attendancePct = summary.attendancePercent,
+                                    weakAreas = summary.weakAreas,
+                                    tips = summary.remediationTips,
+                                    teacherComment = commentText
+                                )
+                                ElimuPrintUtils.shareText(
+                                    context = context,
+                                    title = "Parent Progress Brief - $learnerName",
+                                    text = brief
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            testTag = "share_parent_brief_button"
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(18.dp))
                 }

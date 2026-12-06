@@ -20,6 +20,7 @@ import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Visibility
@@ -73,8 +74,9 @@ fun ServicesScreen(
         ServiceRowItem("plans", "Lesson plans", "Plan and save lessons from schemes", Icons.Outlined.Description, AccentPlans),
         ServiceRowItem("records", "Records of work", "Record covered scheme lessons", Icons.Outlined.Assignment, AccentRecords),
         ServiceRowItem("obs", "Observations", "Notes on learners", Icons.Outlined.Visibility, AccentObserve, "observations"),
-        ServiceRowItem("evidence", "Learning evidence", "Competencies, values and feedback", Icons.Outlined.Assignment, AccentObserve),
-        ServiceRowItem("reports", "Report cards", "Scores, competencies & comments", Icons.Outlined.BarChart, AccentReports, "reportcards"),
+        ServiceRowItem("evidence", "Learning evidence", "Competencies, photos, CSL & checklists", Icons.Outlined.Assignment, AccentObserve),
+        ServiceRowItem("support", "Learner support", "AE/BE remediation & parent briefs", Icons.Outlined.FavoriteBorder, AccentReports),
+        ServiceRowItem("reports", "Report cards", "8-pt KNEC rubric, pathways & PDF", Icons.Outlined.BarChart, AccentReports, "reportcards"),
         ServiceRowItem("timetable", "Timetable", "View your class schedule", Icons.Outlined.Schedule, AccentSchemes)
     )
     val shouldFilterByGrant = !BuildConfig.DEBUG &&

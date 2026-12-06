@@ -794,11 +794,11 @@ fun ElimuLevelBadge(
     modifier: Modifier = Modifier
 ) {
     val c = ElimuTheme.colors
-    val (bg, fg) = when (level) {
-        "EE" -> c.ok.copy(alpha = 0.18f) to c.ok
-        "ME" -> c.teal.copy(alpha = 0.16f) to c.teal
-        "AE" -> c.warn.copy(alpha = 0.18f) to c.warn
-        "BE" -> c.bad.copy(alpha = 0.16f) to c.bad
+    val (bg, fg) = when {
+        level.startsWith("EE") -> c.ok.copy(alpha = 0.18f) to c.ok
+        level.startsWith("ME") -> c.teal.copy(alpha = 0.16f) to c.teal
+        level.startsWith("AE") -> c.warn.copy(alpha = 0.18f) to c.warn
+        level.startsWith("BE") -> c.bad.copy(alpha = 0.16f) to c.bad
         else -> c.surf2 to c.mute
     }
     Box(
