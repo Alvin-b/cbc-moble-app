@@ -18,6 +18,8 @@ import org.json.JSONObject
 
 private val Context.elimuDataStore: DataStore<Preferences> by preferencesDataStore(name = "elimutrack_prefs")
 
+data class SyncOutboxItem(val kind: String, val key: String, val learnerId: String, val day: String = "", val subjectId: String = "", val value: Int = 0, val status: String = "pending", val error: String = "")
+
 data class PersistedAppState(
     val user: String? = null,
     val accountId: String? = null,
@@ -38,7 +40,8 @@ data class PersistedAppState(
     val records: List<RecordOfWorkEntry> = emptyList(),
     val timetable: List<TimetableEntry> = if (BuildConfig.DEBUG) CurriculumData.seedEditableTimetable() else emptyList(),
     val reportComments: Map<String, String> = emptyMap(),
-    val activeTerm: String = ElimuUtils.currentTermLabel()
+    val activeTerm: String = ElimuUtils.currentTermLabel(),
+    val syncOutbox: List<SyncOutboxItem> = emptyList()
 )
 
 class ElimuRepository(private val context: Context) {
@@ -101,6 +104,7 @@ class ElimuRepository(private val context: Context) {
         root.put("selectedClass", state.selectedClass)
         root.put("selectedSubjectCode", state.selectedSubjectCode)
         root.put("activeTerm", state.activeTerm)
+        root.put("syncOutbox", JSONArray().apply { state.syncOutbox.forEach { item -> put(JSONObject().put("kind", item.kind).put("key", item.key).put("learnerId", item.learnerId).put("day", item.day).put("subjectId", item.subjectId).put("value", item.value).put("status", item.status).put("error", item.error)) } })
         root.put("themeMode", state.themeMode.name)
 
         val attObj = JSONObject()
@@ -293,6 +297,7 @@ class ElimuRepository(private val context: Context) {
         val selectedClass = root.optString("selectedClass", "Grade 7 Eta")
             .takeIf { it in CurriculumData.learnersByClass || it in serverStreams } ?: "Grade 7 Eta"
         val selectedSubjectCode = root.optString("selectedSubjectCode", "math")
+        val syncOutbox = root.optJSONArray("syncOutbox")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { SyncOutboxItem(it.optString("kind"), it.optString("key"), it.optString("learnerId"), it.optString("day"), it.optString("subjectId"), it.optInt("value"), it.optString("status", "pending"), it.optString("error")) } } } ?: emptyList()
         val activeTerm = root.optString("activeTerm", ElimuUtils.currentTermLabel())
             .ifBlank { ElimuUtils.currentTermLabel() }
         val themeMode = runCatching {
@@ -552,7 +557,8 @@ class ElimuRepository(private val context: Context) {
             records = records,
             timetable = timetable,
             reportComments = reportComments,
-            activeTerm = activeTerm
+            activeTerm = activeTerm,
+            syncOutbox = syncOutbox
         )
     }
 
