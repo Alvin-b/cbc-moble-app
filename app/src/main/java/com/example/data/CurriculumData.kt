@@ -120,6 +120,36 @@ object CurriculumData {
             else -> juniorSchoolSchemeSubjects
         }
 
+    fun resolveSubjectCodeForClass(className: String, preferredCode: String?): String {
+        val list = subjectsForClass(className)
+        if (preferredCode != null && list.any { it.code == preferredCode }) return preferredCode
+        val stem = preferredCode?.substringBefore("_")?.lowercase()
+        if (!stem.isNullOrBlank()) {
+            list.firstOrNull { it.code.substringBefore("_").lowercase() == stem }?.let { return it.code }
+        }
+        return list.firstOrNull()?.code ?: "math"
+    }
+
+    fun subjectNameForTimetableLabel(className: String, timetableLabel: String): String {
+        val subjects = subjectsForClass(className)
+        val norm = timetableLabel.trim().lowercase()
+        if (norm.isBlank()) return subjects.firstOrNull()?.name ?: "Mathematics"
+        subjects.firstOrNull { it.name.equals(norm, ignoreCase = true) }?.let { return it.name }
+        return when {
+            "math" in norm -> subjects.firstOrNull { "math" in it.name.lowercase() }
+            "english" in norm || "literacy" in norm -> subjects.firstOrNull { "english" in it.name.lowercase() || "language" in it.name.lowercase() }
+            "kiswahili" in norm || "indigenous" in norm -> subjects.firstOrNull { "kiswahili" in it.name.lowercase() || "language" in it.name.lowercase() }
+            "science" in norm -> subjects.firstOrNull { "science" in it.name.lowercase() }
+            "environment" in norm -> subjects.firstOrNull { "environment" in it.name.lowercase() }
+            "agri" in norm -> subjects.firstOrNull { "agri" in it.name.lowercase() }
+            "social" in norm -> subjects.firstOrNull { "social" in it.name.lowercase() }
+            "relig" in norm || "ppi" in norm -> subjects.firstOrNull { "relig" in it.name.lowercase() }
+            "creative" in norm || "psychomotor" in norm -> subjects.firstOrNull { "creative" in it.name.lowercase() || "psychomotor" in it.name.lowercase() }
+            "pre-tech" in norm -> subjects.firstOrNull { "pre-tech" in it.name.lowercase() }
+            else -> subjects.firstOrNull()
+        }?.name ?: subjects.firstOrNull()?.name ?: "Mathematics"
+    }
+
     /** Verified KICD/Ministry weekly allocations; null means teacher choice. */
     fun recommendedLessonsPerWeek(className: String, subject: String): Int? {
         val grade = ElimuUtils.gradeOf(className)
@@ -1430,7 +1460,7 @@ object CurriculumData {
                     } else {
                         AttendanceStatus.ABSENT
                     }
-                    out[ElimuUtils.attKey(ElimuUtils.isoDate(d.time), className, index)] = status
+                    out[ElimuUtils.attKey(ElimuUtils.isoDate(d.time), className, "debug:$className:$index")] = status
                 }
             }
         }
@@ -1440,10 +1470,11 @@ object CurriculumData {
     fun seedMarks(): Map<String, Int?> {
         val out = LinkedHashMap<String, Int?>()
         learnersByClass.forEach { (className, learners) ->
+            val classSubjects = subjectsForClass(className)
             learners.forEachIndexed { index, _ ->
-                subjects.forEachIndexed { subjIdx, subj ->
+                classSubjects.forEachIndexed { subjIdx, subj ->
                     val score = 38 + ((index * 13 + subjIdx * 17 + className.length * 5) % 58)
-                    out[ElimuUtils.markKey(className, index, subj.code)] = score
+                    out[ElimuUtils.markKey(className, "debug:$className:$index", subj.code)] = score
                 }
             }
         }

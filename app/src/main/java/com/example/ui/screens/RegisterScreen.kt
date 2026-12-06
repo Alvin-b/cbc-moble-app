@@ -113,7 +113,8 @@ fun RegisterScreen(
                     selectedClass = state.selectedClass,
                     userName = state.user.orEmpty(),
                     onSelectClass = onSelectClass,
-                    onProfileClick = onProfileClick
+                    onProfileClick = onProfileClick,
+                    classOptions = state.availableClasses()
                 )
 
                 ElimuSegmentedTabs(

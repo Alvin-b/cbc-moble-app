@@ -51,7 +51,8 @@ data class ObservationItem(
     val className: String,
     val learnerName: String,
     val note: String,
-    val dateDisplay: String
+    val dateDisplay: String,
+    val learnerId: String = ""
 )
 
 data class EvidenceItem(
@@ -69,7 +70,8 @@ data class EvidenceItem(
     val reflection: String,
     val nextStep: String,
     val date: String,
-    val syncStatus: String = "local"
+    val syncStatus: String = "local",
+    val learnerId: String = ""
 )
 
 data class SchemeEntry(
@@ -307,6 +309,12 @@ object ElimuUtils {
 
     fun currentYear(): Int {
         return Calendar.getInstance().get(Calendar.YEAR)
+    }
+
+    fun currentTermLabel(): String {
+        val month = Calendar.getInstance().get(Calendar.MONTH)
+        val termNum = (month / 4 + 1).coerceIn(1, 3)
+        return "Term $termNum ${currentYear()}"
     }
 
     fun attKey(dateIso: String, className: String, learnerIndex: Int): String =

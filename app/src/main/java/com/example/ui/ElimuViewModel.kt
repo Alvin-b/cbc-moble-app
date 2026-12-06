@@ -52,7 +52,11 @@ data class ReportCardSummary(
     val overallLevel: String,
     val presentDays: Int,
     val recordedDays: Int,
-    val attendancePercent: Int
+    val attendancePercent: Int,
+    val evidenceItems: List<EvidenceItem> = emptyList(),
+    val observations: List<ObservationItem> = emptyList(),
+    val demonstratedCompetencies: List<String> = emptyList(),
+    val demonstratedValues: List<String> = emptyList()
 )
 
 data class ElimuUiState(
@@ -70,11 +74,13 @@ data class ElimuUiState(
     val isSigningIn: Boolean = false,
     val selectedClass: String = "Grade 7 Eta",
     val selectedSubjectCode: String = CurriculumData.subjects.first().code,
+    val activeTerm: String = ElimuUtils.currentTermLabel(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val attendance: Map<String, AttendanceStatus> = emptyMap(),
     val marks: Map<String, Int?> = emptyMap(),
     val observations: List<ObservationItem> = emptyList(),
     val evidence: List<EvidenceItem> = emptyList(),
+    val evidencePrefill: ObservationItem? = null,
     val schemes: List<SchemeEntry> = emptyList(),
     val schemeDesigns: List<SchemeCurriculumDesign> = emptyList(),
     val schemeLoading: Boolean = false,
@@ -93,6 +99,18 @@ data class ElimuUiState(
     val loginError: String = "",
     val toastMessage: String? = null
 ) {
+    fun availableClasses(): List<String> =
+        if (backendConnected || offlineMode) serverStreams.ifEmpty { listOf(selectedClass) }
+        else if (BuildConfig.DEBUG) CurriculumData.classNames
+        else listOf(selectedClass)
+
+    fun hasLocalUnsyncedWork(): Boolean =
+        lessonPlans.isNotEmpty() ||
+            records.isNotEmpty() ||
+            evidence.isNotEmpty() ||
+            observations.isNotEmpty() ||
+            reportComments.isNotEmpty()
+
     fun learnersForClass(className: String): List<BackendLearner> =
         if (backendConnected || offlineMode) serverLearners.filter { it.stream == className }
         else if (BuildConfig.DEBUG) CurriculumData.learnersForClass(className).mapIndexed { index, name ->
@@ -127,7 +145,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     teacherServices = loaded.teacherServices,
                     serverLearners = loaded.serverLearners,
                     selectedClass = loaded.selectedClass,
-                    selectedSubjectCode = loaded.selectedSubjectCode,
+                    selectedSubjectCode = CurriculumData.resolveSubjectCodeForClass(loaded.selectedClass, loaded.selectedSubjectCode),
+                    activeTerm = loaded.activeTerm,
                     themeMode = loaded.themeMode,
                     attendance = loaded.attendance,
                     marks = loaded.marks,
@@ -255,7 +274,10 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 rosterLoading = false,
                 rosterError = "",
                 selectedClass = selectedClass,
+                selectedSubjectCode = CurriculumData.resolveSubjectCodeForClass(selectedClass, it.selectedSubjectCode),
                 schemeForm = SchemeFormState(subj = defaultCurriculumSubject(selectedClass)),
+                planForm = PlanFormState(subj = defaultCurriculumSubject(selectedClass), date = ElimuUtils.todayIso()),
+                recordForm = RecordFormState(subj = defaultCurriculumSubject(selectedClass), date = ElimuUtils.todayIso(), status = "Taught"),
                 attendance = if (sameAccount) it.attendance else emptyMap(),
                 marks = if (sameAccount) it.marks else emptyMap(),
                 observations = if (sameAccount) it.observations else emptyList(),
@@ -318,6 +340,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             serverLearners = s.serverLearners,
             selectedClass = s.selectedClass,
             selectedSubjectCode = s.selectedSubjectCode,
+            activeTerm = s.activeTerm,
             themeMode = s.themeMode,
             attendance = s.attendance,
             marks = s.marks,
@@ -440,16 +463,24 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         persistCurrentState()
     }
 
+    fun setActiveTerm(term: String) {
+        val cleaned = term.trim()
+        if (cleaned.isEmpty()) return
+        _uiState.update { it.copy(activeTerm = cleaned) }
+        persistCurrentState()
+    }
+
     fun selectClass(className: String) {
         if (!(BuildConfig.DEBUG && className in CurriculumData.learnersByClass) && className !in _uiState.value.serverStreams) return
         val defaultSubj = defaultCurriculumSubject(className)
         _uiState.update {
             it.copy(
                 selectedClass = className,
+                selectedSubjectCode = CurriculumData.resolveSubjectCodeForClass(className, it.selectedSubjectCode),
                 schemeForm = SchemeFormState(subj = defaultSubj),
                 schemeDesigns = emptyList(),
                 schemeError = "",
-                planForm = PlanFormState(subj = defaultSubj, date = ElimuUtils.todayIso()),
+                planForm = PlanFormState(subj = defaultSubj, date = ElimuUtils.todayIso(), term = it.activeTerm),
                 recordForm = RecordFormState(subj = defaultSubj, date = ElimuUtils.todayIso(), status = "Taught")
             )
         }
@@ -661,6 +692,17 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         persistCurrentState()
     }
 
+    fun setRubricLevel(learnerIndex: Int, level: String) {
+        val score = when (level) {
+            "EE" -> 88
+            "ME" -> 65
+            "AE" -> 40
+            "BE" -> 20
+            else -> return
+        }
+        updateScore(learnerIndex, score.toString())
+    }
+
     fun saveMarks() {
         val s = _uiState.value
         val learners = s.learnersForClass(s.selectedClass)
@@ -697,18 +739,27 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
         val state = _uiState.value
         val cls = state.selectedClass
-        val learnerName = state.learnersForClass(cls).getOrNull(learnerIndex)?.name ?: return false
+        val learner = state.learnersForClass(cls).getOrNull(learnerIndex) ?: return false
         val item = ObservationItem(
             id = UUID.randomUUID().toString(),
             className = cls,
-            learnerName = learnerName,
+            learnerName = learner.name,
             note = trimmed,
-            dateDisplay = ElimuUtils.todayDisplay()
+            dateDisplay = ElimuUtils.todayDisplay(),
+            learnerId = learner.id
         )
         _uiState.update { it.copy(observations = listOf(item) + it.observations) }
         persistCurrentState()
         showToast("Observation saved on this device; not synchronized")
         return true
+    }
+
+    fun prepareEvidenceFromObservation(obs: ObservationItem) {
+        _uiState.update { it.copy(evidencePrefill = obs) }
+    }
+
+    fun clearEvidencePrefill() {
+        _uiState.update { it.copy(evidencePrefill = null) }
     }
 
     fun addEvidence(
@@ -726,16 +777,17 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
     ): Boolean {
         val state = _uiState.value
         val cls = state.selectedClass
-        val learnerName = state.learnersForClass(cls).getOrNull(learnerIndex)?.name ?: return false
+        val learner = state.learnersForClass(cls).getOrNull(learnerIndex) ?: return false
         if (activity.trim().isEmpty() || evidence.trim().isEmpty()) {
             showToast("Add an activity and evidence first")
             return false
         }
+        val resolvedArea = learningArea.trim().ifBlank { defaultCurriculumSubject(cls) }
         val item = EvidenceItem(
             id = UUID.randomUUID().toString(),
             className = cls,
-            learnerName = learnerName,
-            learningArea = learningArea.trim(),
+            learnerName = learner.name,
+            learningArea = resolvedArea,
             activity = activity.trim(),
             tool = tool.trim(),
             competency = competency.trim(),
@@ -745,9 +797,10 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             feedback = feedback.trim(),
             reflection = reflection.trim(),
             nextStep = nextStep.trim(),
-            date = ElimuUtils.todayIso()
+            date = ElimuUtils.todayIso(),
+            learnerId = learner.id
         )
-        _uiState.update { it.copy(evidence = listOf(item) + it.evidence) }
+        _uiState.update { it.copy(evidence = listOf(item) + it.evidence, evidencePrefill = null) }
         persistCurrentState()
         showToast("Evidence saved offline")
         return true
@@ -941,6 +994,24 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun fetchSchemesForSubject(subjectName: String) {
+        val client = backend ?: return
+        val s = _uiState.value
+        if ("schemes" !in s.teacherServices) return
+        val subject = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == subjectName } ?: return
+        viewModelScope.launch {
+            runCatching { client.listSchemes(s.selectedClass, subject.code) }
+                .onSuccess { remote ->
+                    _uiState.update { current ->
+                        val retained = current.schemes.filterNot {
+                            it.className == s.selectedClass && it.subject == subject.name
+                        }
+                        current.copy(schemes = retained + remote.map { item -> item.copy(subject = subject.name) })
+                    }
+                }
+        }
+    }
+
     fun deleteScheme(id: String) {
         val client = backend
         if (client != null) {
@@ -962,8 +1033,27 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         persistCurrentState()
     }
 
+    private fun matchingCurriculumForScheme(scheme: SchemeEntry): CurriculumItem? {
+        scheme.curriculumId?.let { cid ->
+            CurriculumData.curriculum.firstOrNull { it.id == cid }?.let { return it }
+        }
+        val grade = ElimuUtils.gradeOf(scheme.className)
+        val pool = CurriculumData.curriculumFor(grade, scheme.subject)
+        if (pool.isEmpty()) return null
+        val targetSub = scheme.subStrand.trim().lowercase()
+        val targetStrand = scheme.strand.trim().lowercase()
+        return pool.firstOrNull {
+            it.subStrand.trim().equals(targetSub, ignoreCase = true) ||
+                "${it.subStrandNo} ${it.subStrand}".trim().equals(targetSub, ignoreCase = true)
+        } ?: pool.firstOrNull {
+            it.strand.trim().equals(targetStrand, ignoreCase = true) ||
+                targetSub.contains(it.subStrand.trim().lowercase())
+        }
+    }
+
     fun preparePlanFromScheme(scheme: SchemeEntry) {
-        val curr = scheme.curriculumId?.let { id -> CurriculumData.curriculum.firstOrNull { it.id == id } }
+        val curr = matchingCurriculumForScheme(scheme)
+        val termLabel = scheme.term.ifBlank { _uiState.value.activeTerm }
         _uiState.update {
             it.copy(
                 planForm = PlanFormState(
@@ -971,7 +1061,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     from = scheme.id,
                     date = ElimuUtils.todayIso(),
                     schemeId = scheme.id,
-                    term = "Term 3",
+                    term = termLabel,
                     weekNum = scheme.weekNum,
                     lessonNum = scheme.lesson.toIntOrNull() ?: 1,
                     strand = scheme.strand,
@@ -986,6 +1076,17 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        fetchSchemesForSubject(scheme.subject)
+    }
+
+    fun preparePlanForSubject(subjectName: String) {
+        val s = _uiState.value
+        val nextScheme = s.schemes.firstOrNull { it.className == s.selectedClass && it.subject == subjectName }
+        if (nextScheme != null) {
+            preparePlanFromScheme(nextScheme)
+        } else {
+            selectPlanSubject(subjectName)
+        }
     }
 
     // --- Lesson Plans ---
@@ -998,16 +1099,18 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 planForm = PlanFormState(
                     subj = subj,
-                    date = it.planForm.date.ifBlank { ElimuUtils.todayIso() }
+                    date = it.planForm.date.ifBlank { ElimuUtils.todayIso() },
+                    term = it.activeTerm
                 )
             )
         }
+        fetchSchemesForSubject(subj)
     }
 
     fun pickPlanFromSchemeId(schemeId: String) {
         val scheme = _uiState.value.schemes.firstOrNull { it.id == schemeId }
         if (scheme == null) {
-            updatePlanForm { it.copy(from = "") }
+            updatePlanForm { it.copy(from = "", schemeId = "") }
             return
         }
         preparePlanFromScheme(scheme)
@@ -1067,14 +1170,14 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             assessment = f.assess.trim(),
             reflection = f.reflect.trim(),
             schemeId = f.from,
-            term = "Term 3",
+            term = f.term.ifBlank { s.activeTerm },
             weekNum = f.weekNum,
             lessonNum = f.lessonNum
         )
         _uiState.update {
             it.copy(
                 lessonPlans = listOf(entry) + it.lessonPlans,
-                planForm = PlanFormState(subj = subj, date = ElimuUtils.todayIso())
+                planForm = PlanFormState(subj = subj, date = ElimuUtils.todayIso(), term = it.activeTerm)
             )
         }
         persistCurrentState()
@@ -1088,26 +1191,68 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun prepareRecordFromPlan(plan: LessonPlanEntry) {
         val strandJoined = if (plan.strand.isNotBlank()) "${plan.strand} \u203A ${plan.subStrand}" else plan.subStrand
+        val wkNum = plan.weekNum.coerceAtLeast(1)
         _uiState.update {
             it.copy(
                 recordForm = RecordFormState(
                     subj = plan.subject,
                     from = plan.id,
-                    week = "Week 1",
+                    week = "Week $wkNum",
                     date = ElimuUtils.todayIso(),
                     status = "Taught",
                     schemeId = plan.schemeId,
                     lessonPlanId = plan.id,
                     topic = plan.subStrand.ifBlank { plan.strand },
                     subStrand = plan.subStrand,
-                    weekNum = plan.weekNum,
-                    lesson = plan.lessonNum.toString(),
+                    weekNum = wkNum,
+                    lesson = if (plan.lessonNum > 0) plan.lessonNum.toString() else "",
                     strand = strandJoined,
                     work = if (plan.subStrand.isNotBlank()) "Covered ${plan.subStrand}." else "",
                     reflect = plan.reflection
                 )
             )
         }
+        fetchSchemesForSubject(plan.subject)
+    }
+
+    fun prepareRecordFromScheme(scheme: SchemeEntry) {
+        val strandJoined = if (scheme.strand.isNotBlank()) "${scheme.strand} \u203A ${scheme.subStrand}" else scheme.subStrand
+        val wkNum = scheme.weekNum.coerceAtLeast(1)
+        _uiState.update {
+            it.copy(
+                recordForm = RecordFormState(
+                    subj = scheme.subject,
+                    from = "",
+                    week = "Week $wkNum",
+                    date = ElimuUtils.todayIso(),
+                    status = "Taught",
+                    schemeId = scheme.id,
+                    lessonPlanId = "",
+                    topic = scheme.subStrand.ifBlank { scheme.strand },
+                    subStrand = scheme.subStrand,
+                    weekNum = wkNum,
+                    lesson = scheme.lesson,
+                    strand = strandJoined,
+                    work = if (scheme.subStrand.isNotBlank()) "Covered ${scheme.subStrand}." else "",
+                    reflect = scheme.remarks
+                )
+            )
+        }
+    }
+
+    fun prepareRecordForSubject(subjectName: String) {
+        val s = _uiState.value
+        val plan = s.lessonPlans.firstOrNull { it.className == s.selectedClass && it.subject == subjectName }
+        if (plan != null) {
+            prepareRecordFromPlan(plan)
+            return
+        }
+        val scheme = s.schemes.firstOrNull { it.className == s.selectedClass && it.subject == subjectName }
+        if (scheme != null) {
+            prepareRecordFromScheme(scheme)
+            return
+        }
+        selectRecordSubject(subjectName)
     }
 
     // --- Records of Work ---
@@ -1125,15 +1270,25 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
         }
+        fetchSchemesForSubject(subj)
     }
 
     fun pickRecordFromPlanId(planId: String) {
         val plan = _uiState.value.lessonPlans.firstOrNull { it.id == planId }
         if (plan == null) {
-            updateRecordForm { it.copy(from = "") }
+            updateRecordForm { it.copy(from = "", lessonPlanId = "") }
             return
         }
         prepareRecordFromPlan(plan)
+    }
+
+    fun pickRecordFromSchemeId(schemeId: String) {
+        val scheme = _uiState.value.schemes.firstOrNull { it.id == schemeId }
+        if (scheme == null) {
+            updateRecordForm { it.copy(schemeId = "") }
+            return
+        }
+        prepareRecordFromScheme(scheme)
     }
 
     fun addRecord() {
@@ -1145,7 +1300,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
         val subj = f.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
         val wk = f.week.ifBlank { "Week 1" }
-        val wn = wk.removePrefix("Week ").toIntOrNull() ?: 1
+        val wn = wk.removePrefix("Week ").toIntOrNull() ?: f.weekNum.coerceAtLeast(1)
         val entry = RecordOfWorkEntry(
             id = UUID.randomUUID().toString(),
             className = s.selectedClass,
@@ -1222,13 +1377,31 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         val pct = if (recordedDays > 0) Math.round(presentDays.toFloat() / recordedDays * 100f) else 0
+        val learnerEvidence = s.evidence.filter { ev ->
+            ev.className == cls && (
+                (ev.learnerId.isNotBlank() && ev.learnerId == learner.id) ||
+                    (ev.learnerId.isBlank() && ev.learnerName == learner.name)
+                )
+        }
+        val learnerObs = s.observations.filter { obs ->
+            obs.className == cls && (
+                (obs.learnerId.isNotBlank() && obs.learnerId == learner.id) ||
+                    (obs.learnerId.isBlank() && obs.learnerName == learner.name)
+                )
+        }
+        val comps = learnerEvidence.map { it.competency.trim() }.filter { it.isNotBlank() }.distinct()
+        val vals = learnerEvidence.map { it.value.trim() }.filter { it.isNotBlank() }.distinct()
         return ReportCardSummary(
             subjectRows = rows,
             average = avg,
             overallLevel = ElimuUtils.performanceLevel(avg),
             presentDays = presentDays,
             recordedDays = recordedDays,
-            attendancePercent = pct
+            attendancePercent = pct,
+            evidenceItems = learnerEvidence,
+            observations = learnerObs,
+            demonstratedCompetencies = comps,
+            demonstratedValues = vals
         )
     }
 

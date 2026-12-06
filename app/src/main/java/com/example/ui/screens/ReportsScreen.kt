@@ -112,7 +112,8 @@ fun ReportsScreen(
                         onSelectClass = onSelectClass,
                         onProfileClick = onProfileClick,
                         backLabel = "Services",
-                        onBackClick = onBackToServices
+                        onBackClick = onBackToServices,
+                        classOptions = state.availableClasses()
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
@@ -205,7 +206,8 @@ fun ReportsScreen(
                         userName = state.user.orEmpty(),
                         onLightHeader = false,
                         onSelectClass = onSelectClass,
-                        onProfileClick = onProfileClick
+                        onProfileClick = onProfileClick,
+                        classOptions = state.availableClasses()
                     )
 
                     // Gradient report card banner (.rch)
@@ -219,7 +221,7 @@ fun ReportsScreen(
                     ) {
                         Column {
                             Text(
-                                text = "ElimuTrack School \u00B7 Term 3 \u00B7 ${ElimuUtils.currentYear()}",
+                                text = "ElimuTrack School \u00B7 ${state.activeTerm}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.85f)
                             )
@@ -293,6 +295,80 @@ fun ReportsScreen(
                         color = c.mute,
                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
                     )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    ElimuCard(modifier = Modifier.padding(bottom = 10.dp)) {
+                        Text(
+                            text = "CBC Competencies, Values & Evidence",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = c.ink
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (summary.demonstratedCompetencies.isNotEmpty()) {
+                            Text(
+                                text = "Competencies: ${summary.demonstratedCompetencies.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.ink
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                        if (summary.demonstratedValues.isNotEmpty()) {
+                            Text(
+                                text = "Values: ${summary.demonstratedValues.joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.ink
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+                        if (summary.evidenceItems.isEmpty() && summary.observations.isEmpty()) {
+                            Text(
+                                text = "No CBE portfolio evidence or observations recorded for this learner yet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = c.mute
+                            )
+                        } else {
+                            summary.evidenceItems.take(4).forEachIndexed { idx, ev ->
+                                if (idx > 0) HorizontalDivider(color = c.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${ev.learningArea.ifBlank { "Learning area" }} \u00B7 ${ev.tool}",
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.teal,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ElimuLevelBadge(level = ev.level)
+                                }
+                                Text(
+                                    text = ev.evidence.ifBlank { ev.activity },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = c.ink
+                                )
+                            }
+                            if (summary.observations.isNotEmpty()) {
+                                if (summary.evidenceItems.isNotEmpty()) {
+                                    HorizontalDivider(color = c.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 6.dp))
+                                }
+                                Text(
+                                    text = "Class observations",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.mute
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                summary.observations.take(3).forEach { obs ->
+                                    Text(
+                                        text = "\u2022 ${obs.note} (${obs.dateDisplay})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = c.ink
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     ElimuTextField(
                         value = commentText,

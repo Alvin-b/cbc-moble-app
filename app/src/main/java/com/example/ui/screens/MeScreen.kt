@@ -18,32 +18,50 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.CurriculumData
 import com.example.ui.ElimuUiState
+import com.example.ui.components.DropdownOption
+import com.example.ui.components.ElimuDropdownField
 import com.example.ui.components.ElimuGhostButton
 import com.example.ui.components.ElimuPageHeader
 import com.example.ui.components.ElimuSectionTitle
 import com.example.ui.theme.ElimuTheme
 import com.example.ui.theme.ThemeMode
+import java.util.Calendar
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MeScreen(
     state: ElimuUiState,
     onSelectClass: (String) -> Unit,
+    onTermChange: (String) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
     onLogout: () -> Unit
 ) {
     val c = ElimuTheme.colors
+    val classOptions = state.availableClasses()
+    val year = Calendar.getInstance().get(Calendar.YEAR)
+    val termOptions = remember(state.activeTerm, year) {
+        (listOf(state.activeTerm) + (year..year + 1).flatMap { y -> (1..3).map { "Term $it $y" } })
+            .distinct()
+            .sorted()
+            .map { DropdownOption(it, it) }
+    }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -65,7 +83,8 @@ fun MeScreen(
                 selectedClass = state.selectedClass,
                 userName = state.user.orEmpty(),
                 onSelectClass = onSelectClass,
-                onProfileClick = {}
+                onProfileClick = {},
+                classOptions = classOptions
             )
 
             ElimuSectionTitle(title = "Your classes")
@@ -74,7 +93,7 @@ fun MeScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                CurriculumData.classNames.forEach { cls ->
+                classOptions.forEach { cls ->
                     val selected = cls == state.selectedClass
                     Surface(
                         modifier = Modifier
@@ -93,6 +112,16 @@ fun MeScreen(
                     }
                 }
             }
+
+            ElimuSectionTitle(title = "Academic term")
+
+            ElimuDropdownField(
+                label = "Active term",
+                selectedValue = state.activeTerm,
+                options = termOptions,
+                onSelect = onTermChange,
+                testTag = "me_term_dropdown"
+            )
 
             ElimuSectionTitle(title = "Appearance")
 
@@ -120,12 +149,53 @@ fun MeScreen(
 
             ElimuGhostButton(
                 text = "Sign out",
-                onClick = onLogout,
+                onClick = {
+                    if (state.hasLocalUnsyncedWork()) {
+                        showLogoutConfirm = true
+                    } else {
+                        onLogout()
+                    }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "logout_button"
             )
 
             Spacer(modifier = Modifier.height(18.dp))
         }
+    }
+
+    if (showLogoutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showLogoutConfirm = false },
+            containerColor = c.surf,
+            title = {
+                Text(
+                    text = "Clear device-only records?",
+                    color = c.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Signing out removes device-only lesson plans, records of work, portfolio evidence, observations, and report comments stored locally on this phone. Backend attendance, marks, and schemes remain safe on the server.",
+                    color = c.mute
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLogoutConfirm = false
+                        onLogout()
+                    }
+                ) {
+                    Text("Sign out", color = c.bad, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutConfirm = false }) {
+                    Text("Stay signed in", color = c.teal)
+                }
+            }
+        )
     }
 }

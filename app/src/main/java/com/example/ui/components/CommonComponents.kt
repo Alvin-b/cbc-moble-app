@@ -933,7 +933,8 @@ fun ElimuSchoolHeaderCard(
     title: String,
     className: String,
     subject: String,
-    teacherName: String
+    teacherName: String,
+    term: String = ElimuUtils.currentTermLabel()
 ) {
     val c = ElimuTheme.colors
     ElimuCard {
@@ -944,7 +945,7 @@ fun ElimuSchoolHeaderCard(
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = "ElimuTrack School \u00B7 ${ElimuUtils.gradeOf(className)} \u00B7 $subject \u00B7 Term 3 \u00B7 ${ElimuUtils.currentYear()}",
+            text = "ElimuTrack School \u00B7 ${ElimuUtils.gradeOf(className)} \u00B7 $subject \u00B7 $term",
             style = MaterialTheme.typography.bodySmall,
             color = c.mute
         )

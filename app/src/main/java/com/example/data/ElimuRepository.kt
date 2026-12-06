@@ -36,7 +36,8 @@ data class PersistedAppState(
     val lessonPlans: List<LessonPlanEntry> = emptyList(),
     val records: List<RecordOfWorkEntry> = emptyList(),
     val timetable: List<TimetableEntry> = if (BuildConfig.DEBUG) CurriculumData.seedEditableTimetable() else emptyList(),
-    val reportComments: Map<String, String> = emptyMap()
+    val reportComments: Map<String, String> = emptyMap(),
+    val activeTerm: String = ElimuUtils.currentTermLabel()
 )
 
 class ElimuRepository(private val context: Context) {
@@ -98,6 +99,7 @@ class ElimuRepository(private val context: Context) {
         } })
         root.put("selectedClass", state.selectedClass)
         root.put("selectedSubjectCode", state.selectedSubjectCode)
+        root.put("activeTerm", state.activeTerm)
         root.put("themeMode", state.themeMode.name)
 
         val attObj = JSONObject()
@@ -117,6 +119,7 @@ class ElimuRepository(private val context: Context) {
                     put("id", o.id)
                     put("className", o.className)
                     put("learnerName", o.learnerName)
+                    put("learnerId", o.learnerId)
                     put("note", o.note)
                     put("dateDisplay", o.dateDisplay)
                 }
@@ -130,6 +133,7 @@ class ElimuRepository(private val context: Context) {
                 put("id", item.id)
                 put("className", item.className)
                 put("learnerName", item.learnerName)
+                put("learnerId", item.learnerId)
                 put("learningArea", item.learningArea)
                 put("activity", item.activity)
                 put("tool", item.tool)
@@ -275,6 +279,8 @@ class ElimuRepository(private val context: Context) {
         val selectedClass = root.optString("selectedClass", "Grade 7 Eta")
             .takeIf { it in CurriculumData.learnersByClass || it in serverStreams } ?: "Grade 7 Eta"
         val selectedSubjectCode = root.optString("selectedSubjectCode", "math")
+        val activeTerm = root.optString("activeTerm", ElimuUtils.currentTermLabel())
+            .ifBlank { ElimuUtils.currentTermLabel() }
         val themeMode = runCatching {
             ThemeMode.valueOf(root.optString("themeMode", ThemeMode.SYSTEM.name))
         }.getOrDefault(ThemeMode.SYSTEM)
@@ -329,7 +335,8 @@ class ElimuRepository(private val context: Context) {
                         className = o.optString("className"),
                         learnerName = o.optString("learnerName"),
                         note = o.optString("note"),
-                        dateDisplay = o.optString("dateDisplay")
+                        dateDisplay = o.optString("dateDisplay"),
+                        learnerId = o.optString("learnerId")
                     )
                 )
             }
@@ -355,7 +362,8 @@ class ElimuRepository(private val context: Context) {
                     reflection = item.optString("reflection"),
                     nextStep = item.optString("nextStep"),
                     date = item.optString("date"),
-                    syncStatus = item.optString("syncStatus", "local")
+                    syncStatus = item.optString("syncStatus", "local"),
+                    learnerId = item.optString("learnerId")
                 ))
             }
         }
@@ -513,7 +521,8 @@ class ElimuRepository(private val context: Context) {
             lessonPlans = lessonPlans,
             records = records,
             timetable = timetable,
-            reportComments = reportComments
+            reportComments = reportComments,
+            activeTerm = activeTerm
         )
     }
 

@@ -25,11 +25,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.data.CurriculumData
+import com.example.data.ObservationItem
 import com.example.ui.ElimuUiState
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.ElimuCard
 import com.example.ui.components.ElimuDropdownField
+import com.example.ui.components.ElimuGhostButton
 import com.example.ui.components.ElimuPageHeader
 import com.example.ui.components.ElimuPrimaryButton
 import com.example.ui.components.ElimuSectionTitle
@@ -42,12 +43,14 @@ fun ObservationsScreen(
     onSelectClass: (String) -> Unit,
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
-    onAddObservation: (Int, String) -> Boolean
+    onAddObservation: (Int, String) -> Boolean,
+    onPromoteToEvidence: (ObservationItem) -> Unit
 ) {
     val c = ElimuTheme.colors
     val learners = state.learnersForClass(state.selectedClass)
     var selectedLearnerIdx by remember(state.selectedClass) { mutableIntStateOf(0) }
     var note by remember { mutableStateOf("") }
+    val classObservations = state.observations.filter { it.className == state.selectedClass }
 
     Box(
         modifier = Modifier
@@ -72,8 +75,18 @@ fun ObservationsScreen(
                 onSelectClass = onSelectClass,
                 onProfileClick = onProfileClick,
                 backLabel = "Services",
-                onBackClick = onBack
+                onBackClick = onBack,
+                classOptions = state.availableClasses()
             )
+
+            if (learners.isEmpty()) {
+                Text(
+                    text = "No learner roster is available for ${state.selectedClass}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.mute,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
 
             ElimuDropdownField(
                 label = "Learner",
@@ -103,19 +116,20 @@ fun ObservationsScreen(
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
-                testTag = "add_obs_button"
+                testTag = "add_obs_button",
+                enabled = learners.isNotEmpty()
             )
 
-            ElimuSectionTitle(title = "Recent")
+            ElimuSectionTitle(title = "Recent \u00B7 ${state.selectedClass} (${classObservations.size})")
 
-            if (state.observations.isEmpty()) {
+            if (classObservations.isEmpty()) {
                 Text(
-                    text = "No observations yet. Add your first one above.",
+                    text = "No observations for ${state.selectedClass} yet. Add your first one above.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.mute
                 )
             } else {
-                state.observations.forEach { obs ->
+                classObservations.forEachIndexed { idx, obs ->
                     ElimuCard(modifier = Modifier.padding(bottom = 8.dp)) {
                         Text(
                             text = obs.learnerName,
@@ -133,6 +147,13 @@ fun ObservationsScreen(
                             text = obs.dateDisplay,
                             style = MaterialTheme.typography.bodySmall,
                             color = c.mute
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ElimuGhostButton(
+                            text = "Promote to CBC Evidence",
+                            onClick = { onPromoteToEvidence(obs) },
+                            modifier = Modifier.fillMaxWidth(),
+                            testTag = "promote_obs_evidence_$idx"
                         )
                     }
                 }

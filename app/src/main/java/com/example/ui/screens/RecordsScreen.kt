@@ -48,9 +48,11 @@ fun RecordsScreen(
     onSelectClass: (String) -> Unit,
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
+    onOpenSchemes: () -> Unit,
     onSelectSubject: (String) -> Unit,
     onUpdateForm: ((RecordFormState) -> RecordFormState) -> Unit,
     onPickPlan: (String) -> Unit,
+    onPickScheme: (String) -> Unit,
     onAddRecord: () -> Unit,
     onSignRecord: (String) -> Unit,
     onDeleteRecord: (String) -> Unit
@@ -58,9 +60,10 @@ fun RecordsScreen(
     val c = ElimuTheme.colors
     val form = state.recordForm
     val grade = ElimuUtils.gradeOf(state.selectedClass)
-    val subj = form.subj.ifBlank { "Mathematics" }
+    val subjects = CurriculumData.subjectsForClass(state.selectedClass)
+    val subj = form.subj.ifBlank { subjects.firstOrNull()?.name ?: "Mathematics" }
 
-    val subjectOptions = CurriculumData.subjectsForClass(state.selectedClass).map { sj ->
+    val subjectOptions = subjects.map { sj ->
         val hasCurr = CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()
         DropdownOption(sj.name, sj.name + if (hasCurr) " \u2022 curriculum" else "")
     }
@@ -69,7 +72,16 @@ fun RecordsScreen(
     val planOptions = listOf(DropdownOption("", "\u2014 none, type it in \u2014")) +
         matchingPlans.map { p -> DropdownOption(p.id, "${p.date} \u00B7 ${p.subStrand.ifBlank { "Untitled" }}") }
 
-    val weekOptions = (1..13).map { DropdownOption("Week $it", "Week $it") }
+    val matchingSchemes = state.schemes
+        .filter { it.className == state.selectedClass && it.subject == subj }
+        .sortedWith(compareBy({ it.weekNum }, { it.lesson.toIntOrNull() ?: 1 }))
+    val schemeOptions = listOf(DropdownOption("", "\u2014 choose from scheme of work \u2014")) +
+        matchingSchemes.map { s ->
+            val lessonBit = if (s.lesson.isNotBlank()) " \u00B7 L${s.lesson}" else ""
+            DropdownOption(s.id, "Week ${s.weekNum}$lessonBit \u00B7 ${s.subStrand.ifBlank { "Untitled" }}")
+        }
+
+    val weekOptions = (1..40).map { DropdownOption("Week $it", "Week $it") }
     val statusOptions = listOf(
         DropdownOption("Taught", "Taught"),
         DropdownOption("Not taught", "Not taught")
@@ -96,13 +108,14 @@ fun RecordsScreen(
         ) {
             ElimuPageHeader(
                 title = "Records of work",
-                subtitle = "${state.selectedClass} \u00B7 Term 3",
+                subtitle = "${state.selectedClass} \u00B7 ${state.activeTerm}",
                 selectedClass = state.selectedClass,
                 userName = state.user.orEmpty(),
                 onSelectClass = onSelectClass,
                 onProfileClick = onProfileClick,
                 backLabel = "Services",
-                onBackClick = onBack
+                onBackClick = onBack,
+                classOptions = state.availableClasses()
             )
 
             ElimuDropdownField(
@@ -211,6 +224,23 @@ fun RecordsScreen(
                     options = planOptions,
                     onSelect = onPickPlan,
                     testTag = "record_plan_dropdown"
+                )
+            }
+
+            if (schemeOptions.size > 1) {
+                ElimuDropdownField(
+                    label = if (planOptions.size > 1) "Or fill from scheme of work" else "Fill from scheme of work",
+                    selectedValue = form.schemeId,
+                    options = schemeOptions,
+                    onSelect = onPickScheme,
+                    testTag = "record_scheme_dropdown"
+                )
+            } else if (planOptions.size <= 1) {
+                Spacer(modifier = Modifier.height(6.dp))
+                ElimuGhostButton(
+                    text = "Open Schemes of work to load lessons",
+                    onClick = onOpenSchemes,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 

@@ -153,7 +153,8 @@ fun TimetableScreen(
                 onSelectClass = onSelectClass,
                 onProfileClick = onProfileClick,
                 backLabel = "Services",
-                onBackClick = onBack
+                onBackClick = onBack,
+                classOptions = state.availableClasses()
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -282,7 +283,7 @@ fun TimetableScreen(
                                 if (tier == TimetableTier.LOWER) {
                                     MetadataItem("SCHOOL:", "ElimuTrack School", Modifier.weight(1.3f))
                                     MetadataItem("GRADE:", state.selectedClass, Modifier.weight(1f))
-                                    MetadataItem("TERM:", "Term 3", Modifier.weight(0.75f))
+                                    MetadataItem("TERM:", state.activeTerm.substringBeforeLast(" "), Modifier.weight(0.75f))
                                     MetadataItem("YEAR:", ElimuUtils.currentYear().toString(), Modifier.weight(0.65f))
                                 } else {
                                     MetadataItem("SCHOOL:", "ElimuTrack School", Modifier.weight(1.25f))

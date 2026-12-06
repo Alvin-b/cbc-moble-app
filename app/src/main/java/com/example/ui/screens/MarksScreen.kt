@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,12 +25,19 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -45,8 +55,11 @@ import com.example.ui.components.ElimuDropdownField
 import com.example.ui.components.ElimuLevelBadge
 import com.example.ui.components.ElimuPageHeader
 import com.example.ui.components.ElimuPrimaryButton
+import com.example.ui.components.ElimuSegmentedTabs
 import com.example.ui.theme.ElimuTheme
 import kotlin.math.roundToInt
+
+private val rubricLevels = listOf("EE", "ME", "AE", "BE")
 
 @Composable
 fun MarksScreen(
@@ -54,12 +67,17 @@ fun MarksScreen(
     onSelectClass: (String) -> Unit,
     onSelectSubject: (String) -> Unit,
     onScoreChange: (Int, String) -> Unit,
+    onSelectRubric: (Int, String) -> Unit,
     onSaveMarks: () -> Unit,
     onProfileClick: () -> Unit
 ) {
     val c = ElimuTheme.colors
     val learners = state.learnersForClass(state.selectedClass)
     val canEditMarks = BuildConfig.DEBUG || ((state.backendConnected || state.offlineMode) && "marks" in state.teacherServices)
+    val isLowerTier = CurriculumData.timetableTierFor(state.selectedClass) == CurriculumData.TimetableTier.LOWER
+    var entryMode by remember(state.selectedClass) {
+        mutableStateOf(if (isLowerTier) "rubric" else "numeric")
+    }
     var total = 0
     var entered = 0
     learners.indices.forEach { i ->
@@ -100,7 +118,8 @@ fun MarksScreen(
                     selectedClass = state.selectedClass,
                     userName = state.user.orEmpty(),
                     onSelectClass = onSelectClass,
-                    onProfileClick = onProfileClick
+                    onProfileClick = onProfileClick,
+                    classOptions = state.availableClasses()
                 )
 
                 if (state.rosterLoading) Text("Loading the school roster…", style = MaterialTheme.typography.bodySmall, color = c.mute)
@@ -109,14 +128,29 @@ fun MarksScreen(
                 else if (learners.isEmpty()) Text("No server roster is available for this class. Marks cannot be entered.", style = MaterialTheme.typography.bodySmall, color = c.mute)
 
                 ElimuDropdownField(
-                    label = "Subject",
+                    label = "Learning area",
                     selectedValue = state.selectedSubjectCode,
                     options = CurriculumData.subjectsForClass(state.selectedClass).map { DropdownOption(it.code, it.name) },
                     onSelect = onSelectSubject,
                     testTag = "marks_subject_dropdown"
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
+                ElimuSegmentedTabs(
+                    options = listOf("numeric" to "Numeric (0–100)", "rubric" to "CBE Rubric (EE–BE)"),
+                    selectedKey = entryMode,
+                    onSelect = { entryMode = it }
+                )
+
+                Text(
+                    text = if (entryMode == "rubric") {
+                        "Tap EE (Exceeding), ME (Meeting), AE (Approaching), or BE (Below) for each learner."
+                    } else {
+                        "Enter a score from 0 to 100. CBE performance levels update automatically."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.mute,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
 
                 learners.forEachIndexed { idx, learner ->
                     val name = learner.name
@@ -148,40 +182,85 @@ fun MarksScreen(
 
                             Spacer(modifier = Modifier.width(8.dp))
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = score?.toString().orEmpty(),
-                                    enabled = canEditMarks && learners.isNotEmpty(),
-                                    onValueChange = { raw ->
-                                        val digits = raw.filter { it.isDigit() }.take(3)
-                                        onScoreChange(idx, digits)
-                                    },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = c.surf,
-                                        unfocusedContainerColor = c.surf,
-                                        focusedBorderColor = c.teal,
-                                        unfocusedBorderColor = c.line,
-                                        focusedTextColor = c.ink,
-                                        unfocusedTextColor = c.ink,
-                                        cursorColor = c.teal
-                                    ),
-                                    textStyle = LocalTextStyle.current.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        textAlign = TextAlign.Center
-                                    ),
-                                    modifier = Modifier
-                                        .width(74.dp)
-                                        .testTag("score_input_$idx")
-                                )
+                            if (entryMode == "numeric") {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = score?.toString().orEmpty(),
+                                        enabled = canEditMarks && learners.isNotEmpty(),
+                                        onValueChange = { raw ->
+                                            val digits = raw.filter { it.isDigit() }.take(3)
+                                            onScoreChange(idx, digits)
+                                        },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = c.surf,
+                                            unfocusedContainerColor = c.surf,
+                                            focusedBorderColor = c.teal,
+                                            unfocusedBorderColor = c.line,
+                                            focusedTextColor = c.ink,
+                                            unfocusedTextColor = c.ink,
+                                            cursorColor = c.teal
+                                        ),
+                                        textStyle = LocalTextStyle.current.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 16.sp,
+                                            textAlign = TextAlign.Center
+                                        ),
+                                        modifier = Modifier
+                                            .width(74.dp)
+                                            .testTag("score_input_$idx")
+                                    )
 
+                                    ElimuLevelBadge(level = level)
+                                }
+                            } else {
                                 ElimuLevelBadge(level = level)
+                            }
+                        }
+
+                        if (entryMode == "rubric") {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rubricLevels.forEach { lvl ->
+                                    val active = level == lvl
+                                    val activeColor = when (lvl) {
+                                        "EE" -> c.ok
+                                        "ME" -> c.teal
+                                        "AE" -> c.warn
+                                        else -> c.bad
+                                    }
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable(
+                                                enabled = canEditMarks && learners.isNotEmpty(),
+                                                role = Role.Button
+                                            ) { onSelectRubric(idx, lvl) }
+                                            .testTag("rubric_${idx}_$lvl"),
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (active) activeColor.copy(alpha = 0.18f) else c.surf2,
+                                        border = BorderStroke(1.dp, if (active) activeColor else c.line)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = lvl,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = if (active) activeColor else c.ink
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

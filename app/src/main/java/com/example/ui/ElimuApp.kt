@@ -67,6 +67,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.example.data.CurriculumData
 import com.example.ui.screens.LessonPlansScreen
 import com.example.ui.screens.EvidenceScreen
 import com.example.ui.screens.LoginScreen
@@ -409,11 +410,23 @@ private fun ElimuNavHost(
             TodayScreen(
                 userName = state.user.orEmpty(),
                 selectedClass = state.selectedClass,
+                activeTerm = state.activeTerm,
+                classOptions = state.availableClasses(),
                 learnersCount = state.learnersForClass(state.selectedClass).size,
                 todayCounts = viewModel.countsFor(),
                 timetable = state.timetable,
                 onSelectClass = viewModel::selectClass,
                 onNavigate = { route -> navigateToRoute(navController, route) },
+                onPlanLesson = { subjLabel ->
+                    val subjName = CurriculumData.subjectNameForTimetableLabel(state.selectedClass, subjLabel)
+                    viewModel.preparePlanForSubject(subjName)
+                    navigateToRoute(navController, ElimuRoutes.PLANS)
+                },
+                onRecordLesson = { subjLabel ->
+                    val subjName = CurriculumData.subjectNameForTimetableLabel(state.selectedClass, subjLabel)
+                    viewModel.prepareRecordForSubject(subjName)
+                    navigateToRoute(navController, ElimuRoutes.RECORDS)
+                },
                 onProfileClick = goProfile
             )
         }
@@ -440,6 +453,7 @@ private fun ElimuNavHost(
                 onSelectClass = viewModel::selectClass,
                 onSelectSubject = viewModel::selectSubjectCode,
                 onScoreChange = viewModel::updateScore,
+                onSelectRubric = viewModel::setRubricLevel,
                 onSaveMarks = viewModel::saveMarks,
                 onProfileClick = goProfile
             )
@@ -461,6 +475,7 @@ private fun ElimuNavHost(
                     viewModel.selectClass(cls)
                     viewModel.showToast("Switched to $cls")
                 },
+                onTermChange = viewModel::setActiveTerm,
                 onThemeChange = viewModel::setThemeMode,
                 onLogout = viewModel::logout
             )
@@ -472,7 +487,11 @@ private fun ElimuNavHost(
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
-                onAddObservation = viewModel::addObservation
+                onAddObservation = viewModel::addObservation,
+                onPromoteToEvidence = { obs ->
+                    viewModel.prepareEvidenceFromObservation(obs)
+                    navigateToRoute(navController, ElimuRoutes.EVIDENCE)
+                }
             )
         }
 
@@ -482,7 +501,8 @@ private fun ElimuNavHost(
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
-                onAddEvidence = viewModel::addEvidence
+                onAddEvidence = viewModel::addEvidence,
+                onClearPrefill = viewModel::clearEvidencePrefill
             )
         }
 
@@ -493,10 +513,15 @@ private fun ElimuNavHost(
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
                 onSelectSubject = viewModel::selectSchemeSubject,
+                onTermChange = viewModel::setActiveTerm,
                 onGenerateSchemes = viewModel::generateSchemes,
                 onPlanFromScheme = { scheme ->
                     viewModel.preparePlanFromScheme(scheme)
                     navigateToRoute(navController, ElimuRoutes.PLANS)
+                },
+                onRecordFromScheme = { scheme ->
+                    viewModel.prepareRecordFromScheme(scheme)
+                    navigateToRoute(navController, ElimuRoutes.RECORDS)
                 },
                 onDeleteScheme = viewModel::deleteScheme
             )
@@ -508,6 +533,7 @@ private fun ElimuNavHost(
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
+                onOpenSchemes = { navigateToRoute(navController, ElimuRoutes.SCHEMES) },
                 onSelectSubject = viewModel::selectPlanSubject,
                 onUpdateForm = viewModel::updatePlanForm,
                 onPickScheme = viewModel::pickPlanFromSchemeId,
@@ -527,9 +553,11 @@ private fun ElimuNavHost(
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
+                onOpenSchemes = { navigateToRoute(navController, ElimuRoutes.SCHEMES) },
                 onSelectSubject = viewModel::selectRecordSubject,
                 onUpdateForm = viewModel::updateRecordForm,
                 onPickPlan = viewModel::pickRecordFromPlanId,
+                onPickScheme = viewModel::pickRecordFromSchemeId,
                 onAddRecord = viewModel::addRecord,
                 onSignRecord = viewModel::signRecord,
                 onDeleteRecord = viewModel::deleteRecord

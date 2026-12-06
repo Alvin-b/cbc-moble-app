@@ -90,11 +90,15 @@ private data class QuickActionItem(
 fun TodayScreen(
     userName: String,
     selectedClass: String,
+    activeTerm: String,
+    classOptions: List<String>,
     learnersCount: Int,
     todayCounts: AttendanceCounts,
     timetable: List<TimetableEntry>,
     onSelectClass: (String) -> Unit,
     onNavigate: (String) -> Unit,
+    onPlanLesson: (String) -> Unit,
+    onRecordLesson: (String) -> Unit,
     onProfileClick: () -> Unit
 ) {
     val c = ElimuTheme.colors
@@ -143,7 +147,8 @@ fun TodayScreen(
                             userName = userName,
                             onLightHeader = true,
                             onSelectClass = onSelectClass,
-                            onProfileClick = onProfileClick
+                            onProfileClick = onProfileClick,
+                            classOptions = classOptions
                         )
                         Text(
                             text = ElimuUtils.todayDisplay(),
@@ -158,7 +163,7 @@ fun TodayScreen(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "Term 3",
+                            text = activeTerm,
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -387,7 +392,7 @@ fun TodayScreen(
                                         color = c.teal,
                                         modifier = Modifier.width(70.dp)
                                     )
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = subject,
                                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -398,6 +403,40 @@ fun TodayScreen(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = c.mute
                                         )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable(role = Role.Button) { onPlanLesson(subject) }
+                                                .testTag("today_plan_lesson_$index"),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = c.surf2
+                                        ) {
+                                            Text(
+                                                text = "Plan",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = c.teal,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable(role = Role.Button) { onRecordLesson(subject) }
+                                                .testTag("today_record_lesson_$index"),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = c.teal.copy(alpha = 0.14f)
+                                        ) {
+                                            Text(
+                                                text = "Record",
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = c.teal,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

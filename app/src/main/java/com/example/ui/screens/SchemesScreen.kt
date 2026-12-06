@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.CurriculumData
 import com.example.data.ElimuUtils
@@ -57,8 +58,10 @@ fun SchemesScreen(
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
     onSelectSubject: (String) -> Unit,
+    onTermChange: (String) -> Unit,
     onGenerateSchemes: (String, List<GeneratedSchemeRow>, List<GeneratedSchemeRow>, SchemeCalendar) -> Unit,
     onPlanFromScheme: (SchemeEntry) -> Unit,
+    onRecordFromScheme: (SchemeEntry) -> Unit,
     onDeleteScheme: (String) -> Unit
 ) {
     val c = ElimuTheme.colors
@@ -68,9 +71,8 @@ fun SchemesScreen(
     val designs = state.schemeDesigns.sortedWith(compareBy({ it.strand.lowercase() }, { it.subStrand.lowercase() }))
     val now = Calendar.getInstance()
     val year = now.get(Calendar.YEAR)
-    val currentTerm = (now.get(Calendar.MONTH) / 3 + 1).coerceAtMost(3)
     val recommendedLessons = CurriculumData.recommendedLessonsPerWeek(state.selectedClass, subjectName) ?: 5
-    var term by remember { mutableStateOf("Term $currentTerm $year") }
+    var term by remember(state.activeTerm) { mutableStateOf(state.activeTerm) }
     var lessonsPerWeek by remember(state.selectedClass, subjectName) { mutableIntStateOf(recommendedLessons) }
     var termWeeks by remember(state.selectedClass, subjectName) { mutableIntStateOf(13) }
     var breakText by remember(state.selectedClass, subjectName) { mutableStateOf("") }
@@ -113,12 +115,15 @@ fun SchemesScreen(
             selectedClass = state.selectedClass, userName = state.user.orEmpty(),
             onSelectClass = onSelectClass, onProfileClick = onProfileClick,
             backLabel = "Services", onBackClick = onBack,
-            classOptions = state.serverStreams.ifEmpty { listOf(state.selectedClass) }
+            classOptions = state.availableClasses()
         )
         ElimuCard {
             ElimuSectionTitle("1. Class, learning area and term")
             ElimuDropdownField("Learning area", subjectName, subjects.map { DropdownOption(it.name, it.name) }, onSelectSubject, testTag = "scheme_subject_dropdown")
-            ElimuDropdownField("Term", term, termOptions.map { DropdownOption(it, it) }, { term = it })
+            ElimuDropdownField("Term", term, termOptions.map { DropdownOption(it, it) }, {
+                term = it
+                onTermChange(it)
+            })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 ElimuDropdownField("Lessons / week", lessonsPerWeek.toString(), (1..20).map { DropdownOption(it.toString(), it.toString()) }, {
                     lessonsPerWeek = it.toInt(); firstLesson = firstLesson.coerceAtMost(lessonsPerWeek); lastLesson = lessonsPerWeek
@@ -211,10 +216,44 @@ fun SchemesScreen(
                 enabled = canSave, modifier = Modifier.fillMaxWidth()
             )
         }
-        ElimuSectionTitle("3. Saved scheme • ${state.selectedClass} • $subjectName • $term")
+        val classPlans = state.lessonPlans.filter { it.className == state.selectedClass && it.subject == subjectName }
+        val classRecords = state.records.filter { it.className == state.selectedClass && it.subject == subjectName }
+        val taughtCount = saved.count { entry ->
+            classRecords.any { r ->
+                (r.schemeId == entry.id || (r.weekNum == entry.weekNum && r.lesson == entry.lesson)) &&
+                    r.status.equals("Taught", ignoreCase = true)
+            }
+        }
+        val plannedCount = saved.count { entry ->
+            classPlans.any { p -> p.schemeId == entry.id || (p.weekNum == entry.weekNum && p.lessonNum.toString() == entry.lesson) }
+        }
+        ElimuSectionTitle("3. Saved scheme \u2022 ${state.selectedClass} \u2022 $subjectName \u2022 $term")
+        if (saved.isNotEmpty()) {
+            Text(
+                text = "Coverage: $taughtCount of ${saved.size} taught \u2022 $plannedCount planned",
+                color = if (taughtCount > 0) c.ok else c.teal,
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+            )
+        }
         if (saved.isEmpty()) Text("No saved scheme rows for this class, learning area and term.", color = c.mute, style = MaterialTheme.typography.bodySmall)
         saved.forEach { entry ->
-            ElimuAccordionCard("Week ${entry.weekNum} · Lesson ${entry.lesson.ifBlank { "1" }} · ${entry.subStrand.ifBlank { "Untitled" }}", modifier = Modifier.padding(bottom = 8.dp)) {
+            val recMatch = classRecords.lastOrNull { r ->
+                r.schemeId == entry.id || (r.weekNum == entry.weekNum && r.lesson == entry.lesson)
+            }
+            val planMatch = classPlans.firstOrNull { p ->
+                p.schemeId == entry.id || (p.weekNum == entry.weekNum && p.lessonNum.toString() == entry.lesson)
+            }
+            val statusLabel = when {
+                recMatch != null -> recMatch.status
+                planMatch != null -> "Planned"
+                else -> "Pending"
+            }
+            ElimuAccordionCard(
+                title = "Week ${entry.weekNum} \u00B7 Lesson ${entry.lesson.ifBlank { "1" }} \u00B7 ${entry.subStrand.ifBlank { "Untitled" }}",
+                subtitle = "Status: $statusLabel",
+                modifier = Modifier.padding(bottom = 8.dp)
+            ) {
+                ElimuDetailLine("Status", statusLabel)
                 ElimuDetailLine("Strand", entry.strand)
                 ElimuDetailLine("Sub-strand", entry.subStrand)
                 ElimuDetailLine("Specific learning outcomes", entry.outcomes)
@@ -224,9 +263,11 @@ fun SchemesScreen(
                 ElimuDetailLine("Assessment", entry.assessment)
                 ElimuDetailLine("Remarks", entry.remarks)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    ElimuGhostButton("Plan this lesson", { onPlanFromScheme(entry) }, modifier = Modifier.weight(1f))
-                    ElimuGhostButton("Delete from website", { onDeleteScheme(entry.id) }, modifier = Modifier.weight(1f))
+                    ElimuGhostButton("Plan lesson", { onPlanFromScheme(entry) }, modifier = Modifier.weight(1f))
+                    ElimuGhostButton("Record lesson", { onRecordFromScheme(entry) }, modifier = Modifier.weight(1f))
                 }
+                Spacer(Modifier.height(6.dp))
+                ElimuGhostButton("Delete from website", { onDeleteScheme(entry.id) }, modifier = Modifier.fillMaxWidth())
             }
         }
         Spacer(Modifier.height(18.dp))

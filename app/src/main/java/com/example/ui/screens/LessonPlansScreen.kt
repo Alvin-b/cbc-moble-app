@@ -47,6 +47,7 @@ fun LessonPlansScreen(
     onSelectClass: (String) -> Unit,
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
+    onOpenSchemes: () -> Unit,
     onSelectSubject: (String) -> Unit,
     onUpdateForm: ((PlanFormState) -> PlanFormState) -> Unit,
     onPickScheme: (String) -> Unit,
@@ -58,17 +59,23 @@ fun LessonPlansScreen(
     val c = ElimuTheme.colors
     val form = state.planForm
     val grade = ElimuUtils.gradeOf(state.selectedClass)
-    val subj = form.subj.ifBlank { "Mathematics" }
+    val subjects = CurriculumData.subjectsForClass(state.selectedClass)
+    val subj = form.subj.ifBlank { subjects.firstOrNull()?.name ?: "Mathematics" }
     val currRows = CurriculumData.curriculumFor(grade, subj)
 
-    val subjectOptions = CurriculumData.subjectsForClass(state.selectedClass).map { sj ->
+    val subjectOptions = subjects.map { sj ->
         val hasCurr = CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()
         DropdownOption(sj.name, sj.name + if (hasCurr) " \u2022 curriculum" else "")
     }
 
-    val matchingSchemes = state.schemes.filter { it.className == state.selectedClass && it.subject == subj }
+    val matchingSchemes = state.schemes
+        .filter { it.className == state.selectedClass && it.subject == subj }
+        .sortedWith(compareBy({ it.weekNum }, { it.lesson.toIntOrNull() ?: 1 }))
     val schemeOptions = listOf(DropdownOption("", "\u2014 none, start blank \u2014")) +
-        matchingSchemes.map { s -> DropdownOption(s.id, "${s.week} \u00B7 ${s.subStrand.ifBlank { "Untitled" }}") }
+        matchingSchemes.map { s ->
+            val lessonBit = if (s.lesson.isNotBlank()) " \u00B7 L${s.lesson}" else ""
+            DropdownOption(s.id, "Week ${s.weekNum}$lessonBit \u00B7 ${s.subStrand.ifBlank { "Untitled" }}")
+        }
 
     val currOptions = listOf(DropdownOption("", "\u2014 choose from curriculum \u2014")) +
         currRows.map { r ->
@@ -76,7 +83,7 @@ fun LessonPlansScreen(
             DropdownOption(r.id.toString(), "${r.subStrandNo} ${r.subStrand} \u00B7 ${r.strand}$lessonsLabel")
         }
 
-    val savedPlans = state.lessonPlans.filter { it.className == state.selectedClass }
+    val savedPlans = state.lessonPlans.filter { it.className == state.selectedClass && it.subject == subj }
 
     Box(
         modifier = Modifier
@@ -95,13 +102,14 @@ fun LessonPlansScreen(
         ) {
             ElimuPageHeader(
                 title = "Lesson plans",
-                subtitle = "${state.selectedClass} \u00B7 Term 3",
+                subtitle = "${state.selectedClass} \u00B7 ${form.term.ifBlank { state.activeTerm }}",
                 selectedClass = state.selectedClass,
                 userName = state.user.orEmpty(),
                 onSelectClass = onSelectClass,
                 onProfileClick = onProfileClick,
                 backLabel = "Services",
-                onBackClick = onBack
+                onBackClick = onBack,
+                classOptions = state.availableClasses()
             )
 
             ElimuDropdownField(
@@ -120,12 +128,26 @@ fun LessonPlansScreen(
                     onSelect = onPickScheme,
                     testTag = "plan_scheme_dropdown"
                 )
+                if (form.from.isNotBlank()) {
+                    Text(
+                        text = "Linked to Scheme of Work \u00B7 Week ${form.weekNum.coerceAtLeast(1)}, Lesson ${form.lessonNum.coerceAtLeast(1)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.teal,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
             } else {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Add weeks to the scheme of work to start plans from it.",
+                    text = "No Scheme of Work loaded for $subj yet. Create or load your shared scheme first.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.mute
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                ElimuGhostButton(
+                    text = "Open Schemes of work",
+                    onClick = onOpenSchemes,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
 

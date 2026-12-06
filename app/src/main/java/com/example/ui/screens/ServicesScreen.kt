@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.ui.ElimuUiState
 import com.example.ui.components.ElimuCard
 import com.example.ui.components.ElimuIconBadge
@@ -53,7 +54,8 @@ private data class ServiceRowItem(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
-    val accent: Color
+    val accent: Color,
+    val serverGrant: String? = null
 )
 
 @Composable
@@ -64,17 +66,25 @@ fun ServicesScreen(
     onNavigate: (String) -> Unit
 ) {
     val c = ElimuTheme.colors
-    val services = listOf(
-        ServiceRowItem("register", "Register", "Daily attendance", Icons.Outlined.Check, AccentRegister),
-        ServiceRowItem("marks", "Marks", "Enter and review scores", Icons.Outlined.Edit, AccentMarks),
-        ServiceRowItem("plans", "Lesson plans", "Plan and save lessons", Icons.Outlined.Description, AccentPlans),
-        ServiceRowItem("obs", "Observations", "Notes on learners", Icons.Outlined.Visibility, AccentObserve),
+    val allServices = listOf(
+        ServiceRowItem("register", "Register", "Daily attendance", Icons.Outlined.Check, AccentRegister, "attendance"),
+        ServiceRowItem("marks", "Marks", "Enter numeric or rubric scores", Icons.Outlined.Edit, AccentMarks, "marks"),
+        ServiceRowItem("schemes", "Schemes of work", "Weekly breakdown synced to school", Icons.Outlined.FormatListBulleted, AccentSchemes, "schemes"),
+        ServiceRowItem("plans", "Lesson plans", "Plan and save lessons from schemes", Icons.Outlined.Description, AccentPlans),
+        ServiceRowItem("records", "Records of work", "Record covered scheme lessons", Icons.Outlined.Assignment, AccentRecords),
+        ServiceRowItem("obs", "Observations", "Notes on learners", Icons.Outlined.Visibility, AccentObserve, "observations"),
         ServiceRowItem("evidence", "Learning evidence", "Competencies, values and feedback", Icons.Outlined.Assignment, AccentObserve),
-        ServiceRowItem("records", "Records of work", "Record what you covered", Icons.Outlined.Assignment, AccentRecords),
-        ServiceRowItem("reports", "Report cards", "View learners\u2019 report cards", Icons.Outlined.BarChart, AccentReports),
-        ServiceRowItem("schemes", "Schemes of work", "Weekly breakdown", Icons.Outlined.FormatListBulleted, AccentSchemes),
+        ServiceRowItem("reports", "Report cards", "Scores, competencies & comments", Icons.Outlined.BarChart, AccentReports, "reportcards"),
         ServiceRowItem("timetable", "Timetable", "View your class schedule", Icons.Outlined.Schedule, AccentSchemes)
     )
+    val shouldFilterByGrant = !BuildConfig.DEBUG &&
+        (state.backendConnected || state.offlineMode) &&
+        state.teacherServices.isNotEmpty()
+    val services = if (shouldFilterByGrant) {
+        allServices.filter { it.serverGrant == null || it.serverGrant in state.teacherServices }
+    } else {
+        allServices
+    }
 
     Box(
         modifier = Modifier
@@ -96,7 +106,8 @@ fun ServicesScreen(
                 selectedClass = state.selectedClass,
                 userName = state.user.orEmpty(),
                 onSelectClass = onSelectClass,
-                onProfileClick = onProfileClick
+                onProfileClick = onProfileClick,
+                classOptions = state.availableClasses()
             )
 
             Spacer(modifier = Modifier.height(14.dp))
