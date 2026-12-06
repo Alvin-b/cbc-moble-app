@@ -16,9 +16,15 @@ class InviteQrTest {
 
     @Test
     fun rejectsUrlsAndUnrecognizedOrMalformedQrContents() {
-        assertNull(extractElimuInvitationCode("https://example.test/invite?code=$code"))
         assertNull(extractElimuInvitationCode("ELIMUTRACK-INVITE:$code"))
         assertNull(extractElimuInvitationCode("short"))
         assertNull(extractElimuInvitationCode("OTHERAPP:INVITE:$code"))
+        assertNull(extractElimuInvitationCode("https://example.test/page?return=$code"))
+    }
+
+    @Test
+    fun acceptsTokenInInvitationQueryOrPath() {
+        assertEquals(code, extractElimuInvitationCode("https://school.example/invite?code=$code"))
+        assertEquals(code, extractElimuInvitationCode("https://school.example/teacher/invite/$code"))
     }
 }

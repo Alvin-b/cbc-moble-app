@@ -22,11 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +75,7 @@ fun MarksScreen(
 ) {
     val c = ElimuTheme.colors
     val learners = state.learnersForClass(state.selectedClass)
+    var portfolioLearner by remember(state.selectedClass) { mutableStateOf<com.example.data.BackendLearner?>(null) }
     val canEditMarks = BuildConfig.DEBUG || ((state.backendConnected || state.offlineMode) && "marks" in state.teacherServices)
     val isLowerTier = CurriculumData.timetableTierFor(state.selectedClass) == CurriculumData.TimetableTier.LOWER
     var entryMode by remember(state.selectedClass) {
@@ -223,6 +226,10 @@ fun MarksScreen(
                             }
                         }
 
+                        TextButton(onClick = { portfolioLearner = learner }) {
+                            Text("Student portfolio", color = c.teal)
+                        }
+
                         if (entryMode == "rubric") {
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(
@@ -288,5 +295,30 @@ fun MarksScreen(
                 )
             }
         }
+    }
+    portfolioLearner?.let { learner ->
+        val subjects = CurriculumData.subjectsForClass(state.selectedClass)
+        val attendanceRows = state.attendance.filterKeys { key ->
+            key.contains("|${state.selectedClass}|${learner.id}")
+        }
+        val present = attendanceRows.values.count { it == com.example.data.AttendanceStatus.PRESENT }
+        val absent = attendanceRows.values.count { it == com.example.data.AttendanceStatus.ABSENT }
+        AlertDialog(
+            onDismissRequest = { portfolioLearner = null },
+            title = { Text(learner.name) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("${state.selectedClass} · Student portfolio", color = c.mute)
+                    Text("Attendance recorded: $present present · $absent absent · ${attendanceRows.size} register entries", modifier = Modifier.padding(top = 8.dp))
+                    Text("Assessments and marks", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
+                    subjects.forEach { subject ->
+                        val score = state.marks[ElimuUtils.markKey(state.selectedClass, learner.id, subject.code)]
+                        Text("${subject.name}: ${score?.let { "$it/100 · ${ElimuUtils.performanceLevel(it)}" } ?: "No mark recorded"}", modifier = Modifier.padding(top = 5.dp))
+                    }
+                    Text("‘No mark recorded’ means no score is currently available for that learning area. Attendance shown here is limited to entries stored on this device or loaded for this session.", color = c.mute, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
+                }
+            },
+            confirmButton = { TextButton(onClick = { portfolioLearner = null }) { Text("Close") } }
+        )
     }
 }

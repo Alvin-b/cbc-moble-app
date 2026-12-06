@@ -891,7 +891,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             if (!BuildConfig.DEBUG) {
-                showToast("Sign in to the school website to save a shared Scheme of Work.")
+                showToast("Connect to the ElimuTrack backend worker to save a shared Scheme of Work.")
                 return
             }
             _uiState.update {
@@ -938,7 +938,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!BuildConfig.DEBUG) {
-            showToast("Sign in to the school website to create a shared Scheme of Work.")
+            showToast("Connect to the ElimuTrack backend worker to create a shared Scheme of Work.")
             return
         }
         val additions = rows.map { row ->
@@ -987,7 +987,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update {
                         it.copy(
                             schemeLoading = false,
-                            schemeError = failure.message ?: "Could not load website curriculum and schemes"
+                            schemeError = failure.message ?: "Could not load curriculum and schemes from the backend worker"
                         )
                     }
                 }
@@ -1018,7 +1018,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 _uiState.update { it.copy(schemeLoading = true, schemeError = "") }
                 runCatching { client.deleteScheme(id) }
-                    .onSuccess { showToast("Scheme row deleted from the school website"); refreshRemoteSchemes() }
+                    .onSuccess { showToast("Scheme row deleted from the backend worker"); refreshRemoteSchemes() }
                     .onFailure { failure ->
                         _uiState.update { it.copy(schemeLoading = false, schemeError = failure.message ?: "Could not delete scheme row") }
                     }
@@ -1026,7 +1026,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         if (!BuildConfig.DEBUG) {
-            showToast("Sign in to the school website to delete a shared Scheme of Work.")
+            showToast("Connect to the ElimuTrack backend worker to delete a shared Scheme of Work.")
             return
         }
         _uiState.update { it.copy(schemes = it.schemes.filterNot { item -> item.id == id }) }

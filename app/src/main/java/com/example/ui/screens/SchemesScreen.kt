@@ -68,7 +68,20 @@ fun SchemesScreen(
     val grade = ElimuUtils.gradeOf(state.selectedClass)
     val subjects = CurriculumData.subjectsForClass(state.selectedClass)
     val subjectName = state.schemeForm.subj.ifBlank { subjects.firstOrNull()?.name.orEmpty() }
-    val designs = state.schemeDesigns.sortedWith(compareBy({ it.strand.lowercase() }, { it.subStrand.lowercase() }))
+    val localDesigns = remember(grade, subjectName) {
+        CurriculumData.curriculumFor(grade, subjectName).map { item ->
+            SchemeCurriculumDesign(
+                id = "local-${item.id}", grade = grade, subjectId = subjectName,
+                strand = item.strand, subStrand = item.subStrand,
+                suggestedLessons = item.lessons?.coerceAtLeast(1) ?: 1,
+                outcomes = item.outcomes, experiences = item.experiences,
+                inquiry = item.kiq.lines().map(String::trim).filter(String::isNotBlank),
+                resources = emptyList(), assessment = listOf("Teacher observation and learner work"), status = "local"
+            )
+        }
+    }
+    val designs = (state.schemeDesigns.ifEmpty { localDesigns }).sortedWith(compareBy({ it.strand.lowercase() }, { it.subStrand.lowercase() }))
+    val schemeWorkerAccess = state.backendConnected && "schemes" in state.teacherServices && "kicd" in state.teacherServices
     val now = Calendar.getInstance()
     val year = now.get(Calendar.YEAR)
     val recommendedLessons = CurriculumData.recommendedLessonsPerWeek(state.selectedClass, subjectName) ?: 5
@@ -111,7 +124,7 @@ fun SchemesScreen(
     ) {
         ElimuPageHeader(
             title = "Schemes of work",
-            subtitle = "Shared with your school website: select curriculum, plan the term and save a scheme.",
+            subtitle = "Uses the same ElimuTrack backend worker as the main system: load KICD designs, plan the term, then save the scheme.",
             selectedClass = state.selectedClass, userName = state.user.orEmpty(),
             onSelectClass = onSelectClass, onProfileClick = onProfileClick,
             backLabel = "Services", onBackClick = onBack,
@@ -144,8 +157,9 @@ fun SchemesScreen(
             Text("$grade $subjectName • ${designs.size} sub-strands", color = c.mute, style = MaterialTheme.typography.bodySmall)
             if (state.schemeLoading) Text("Loading shared curriculum and schemes…", color = c.teal, style = MaterialTheme.typography.bodySmall)
             if (state.schemeError.isNotBlank()) Text(state.schemeError, color = c.bad, style = MaterialTheme.typography.bodySmall)
-            if (!state.backendConnected) Text("Sign in to the school website to load shared KICD curriculum and schemes.", color = c.warn, style = MaterialTheme.typography.bodySmall)
-            if (state.backendConnected) ElimuGhostButton("Refresh from school website", { onSelectSubject(subjectName) }, modifier = Modifier.fillMaxWidth())
+            if (!state.backendConnected) Text("On-device curriculum remains available for planning. Connect to the ElimuTrack backend to load worker-managed curriculum and save shared schemes.", color = c.warn, style = MaterialTheme.typography.bodySmall)
+            else if (!schemeWorkerAccess) Text("Your backend session is active, but the account needs both KICD Designs and Schemes access to load and save through the worker. Ask the administrator to enable those services.", color = c.warn, style = MaterialTheme.typography.bodySmall)
+            if (state.backendConnected) ElimuGhostButton("Refresh from backend worker", { onSelectSubject(subjectName) }, modifier = Modifier.fillMaxWidth())
             if (designs.isEmpty() && state.backendConnected && !state.schemeLoading) Text("No active curriculum designs were returned for this grade and learning area.", color = c.warn, style = MaterialTheme.typography.bodySmall)
             designs.groupBy { it.strand }.forEach { (strand, group) ->
                 ElimuCard(modifier = Modifier.padding(top = 8.dp)) {
@@ -189,9 +203,9 @@ fun SchemesScreen(
                     }
                 }, modifier = Modifier.weight(1f), isActive = true)
             }
-            val canSave = state.backendConnected && chosen.isNotEmpty() && calendarError.isBlank() && needed <= freeSlots.size && (newDesigns.isNotEmpty() || repairDesigns.isNotEmpty()) && !state.schemeLoading
+            val canSave = schemeWorkerAccess && chosen.isNotEmpty() && calendarError.isBlank() && needed <= freeSlots.size && (newDesigns.isNotEmpty() || repairDesigns.isNotEmpty()) && !state.schemeLoading
             ElimuPrimaryButton(
-                text = if (state.schemeLoading) "Saving…" else "Generate and save shared scheme",
+                text = if (state.schemeLoading) "Saving…" else if (schemeWorkerAccess) "Generate and save shared scheme" else if (state.backendConnected) "Request worker access" else "Connect to save shared scheme",
                 onClick = {
                     val rows = mutableListOf<GeneratedSchemeRow>()
                     var cursor = 0

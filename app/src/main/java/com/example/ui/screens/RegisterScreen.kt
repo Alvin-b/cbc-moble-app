@@ -397,13 +397,13 @@ private fun ViewRegisterSection(
         } else {
             val weekOptions = remember {
                 val cm = ElimuUtils.mondayOf(Calendar.getInstance())
-                (0 until 8).map { k ->
+                (0 until 40).map { k ->
                     val m = ElimuUtils.addDays(cm, -7 * k)
                     val fri = ElimuUtils.addDays(m, 4)
                     val prefix = when (k) {
                         0 -> "This week"
                         1 -> "Last week"
-                        else -> "Week of ${ElimuUtils.shortDate(m)}"
+                        else -> "Week ${k + 1} back · ${ElimuUtils.shortDate(m)}"
                     }
                     DropdownOption(
                         value = ElimuUtils.isoDate(m.time),
