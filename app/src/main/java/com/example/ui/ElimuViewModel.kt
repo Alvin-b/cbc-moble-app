@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import org.json.JSONObject
 import java.io.IOException
 import java.util.UUID
 
@@ -206,6 +207,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isLoaded = true, isSigningIn = false) }
             persistCurrentState()
             refreshTeacherRecords()
+            retryPendingSync()
             refreshRemoteSchemes()
         } catch (error: Exception) {
             val rejected = error is BackendHttpException && error.statusCode in setOf(401, 403)
@@ -427,6 +429,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 ))
                 installSession(client, session, normalized)
                 refreshTeacherRecords()
+                retryPendingSync()
                 refreshRemoteSchemes()
             } catch (error: Exception) {
                 sessionToken = null
@@ -513,6 +516,18 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     val allowed = roster.filter { it.stream in _uiState.value.serverStreams }
                     val byId = allowed.associateBy { it.id }
                     _uiState.update { it.copy(serverLearners = allowed, rosterLoading = false, rosterError = "") }
+                    if ("observations" in grants) runCatching { client.listObservations() }
+                        .onSuccess { remote ->
+                            _uiState.update { current ->
+                                val remoteIds = remote.mapTo(HashSet()) { it.id }
+                                val reconciled = current.syncOutbox.filterNot {
+                                    it.kind == "observation" && it.status == "submitted" && it.key in remoteIds
+                                }
+                                val merged = (remote + current.observations).distinctBy { it.id }
+                                current.copy(observations = merged, syncOutbox = reconciled)
+                            }
+                            persistCurrentState()
+                        }.onFailure { showToast("Could not load observations: ${it.message ?: "server error"}") }
                     if ("attendance" in grants) runCatching { client.listAttendance() }
                         .onSuccess { records ->
                             val mapped = records.filter { byId.containsKey(it.learnerId) }.associate {
@@ -549,12 +564,13 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             try {
             val grants = _uiState.value.teacherServices
             _uiState.value.syncOutbox.toList().forEach { item ->
-                if (item.status == "submitted" || item.status == "sent" || (item.kind == "attendance" && "attendance" !in grants) || (item.kind == "marks" && "marks" !in grants)) return@forEach
+                if (item.status == "submitted" || item.status == "sent" || (item.kind == "attendance" && "attendance" !in grants) || (item.kind == "marks" && "marks" !in grants) || (item.kind == "observation" && "observations" !in grants)) return@forEach
                 _uiState.update { state -> state.copy(syncOutbox = state.syncOutbox.map { if (it.kind == item.kind && it.key == item.key) it.copy(status = "sending", error = "") else it }) }; persistCurrentState()
                 val result = runCatching {
                     when (item.kind) {
                         "attendance" -> client.saveAttendance(listOf(BackendAttendance(item.learnerId, item.day, if (item.value == 1) AttendanceStatus.ABSENT else AttendanceStatus.PRESENT)))
                         "marks" -> client.saveMarks(listOf(BackendMark(item.learnerId, item.subjectId, item.value)))
+                        "observation" -> client.saveObservation(item.payload)
                         else -> error("Unsupported queued write type")
                     }
                 }
@@ -774,16 +790,30 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val cls = state.selectedClass
         val learner = state.learnersForClass(cls).getOrNull(learnerIndex) ?: return false
         val item = ObservationItem(
-            id = UUID.randomUUID().toString(),
+            id = "mob_${UUID.randomUUID()}",
             className = cls,
             learnerName = learner.name,
             note = trimmed,
             dateDisplay = ElimuUtils.todayDisplay(),
-            learnerId = learner.id
+            learnerId = learner.id,
+            day = ElimuUtils.todayIso()
         )
-        _uiState.update { it.copy(observations = listOf(item) + it.observations) }
+        val payload = JSONObject().put("id", item.id).put("learnerId", item.learnerId)
+            .put("day", item.day).put("note", item.note).toString()
+        _uiState.update { state ->
+            state.copy(
+                observations = listOf(item) + state.observations,
+                syncOutbox = state.syncOutbox.filterNot { it.kind == "observation" && it.key == item.id } +
+                    SyncOutboxItem(
+                        kind = "observation", key = item.id, learnerId = item.learnerId,
+                        day = item.day, status = if (backend == null) "device-only" else "pending",
+                        payload = payload
+                    )
+            )
+        }
         persistCurrentState()
-        showToast("Observation saved on this device; not synchronized")
+        if (backend == null) showToast("Observation saved on this device; reconnect and retry to synchronize.")
+        else retryPendingSync()
         return true
     }
 

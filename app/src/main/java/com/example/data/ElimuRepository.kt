@@ -18,7 +18,7 @@ import org.json.JSONObject
 
 private val Context.elimuDataStore: DataStore<Preferences> by preferencesDataStore(name = "elimutrack_prefs")
 
-data class SyncOutboxItem(val kind: String, val key: String, val learnerId: String, val day: String = "", val subjectId: String = "", val value: Int = 0, val status: String = "pending", val error: String = "")
+data class SyncOutboxItem(val kind: String, val key: String, val learnerId: String, val day: String = "", val subjectId: String = "", val value: Int = 0, val status: String = "pending", val error: String = "", val payload: String = "")
 
 data class PersistedAppState(
     val user: String? = null,
@@ -103,7 +103,7 @@ class ElimuRepository(private val context: Context) {
         root.put("selectedClass", state.selectedClass)
         root.put("selectedSubjectCode", state.selectedSubjectCode)
         root.put("activeTerm", state.activeTerm)
-        root.put("syncOutbox", JSONArray().apply { state.syncOutbox.forEach { item -> put(JSONObject().put("kind", item.kind).put("key", item.key).put("learnerId", item.learnerId).put("day", item.day).put("subjectId", item.subjectId).put("value", item.value).put("status", item.status).put("error", item.error)) } })
+        root.put("syncOutbox", JSONArray().apply { state.syncOutbox.forEach { item -> put(JSONObject().put("kind", item.kind).put("key", item.key).put("learnerId", item.learnerId).put("day", item.day).put("subjectId", item.subjectId).put("value", item.value).put("status", item.status).put("error", item.error).put("payload", item.payload)) } })
         root.put("themeMode", state.themeMode.name)
 
         val attObj = JSONObject()
@@ -126,6 +126,7 @@ class ElimuRepository(private val context: Context) {
                     put("learnerId", o.learnerId)
                     put("note", o.note)
                     put("dateDisplay", o.dateDisplay)
+                    put("day", o.day)
                 }
             )
         }
@@ -283,7 +284,7 @@ class ElimuRepository(private val context: Context) {
         val selectedClass = root.optString("selectedClass", "Grade 7 Eta")
             .takeIf { it in CurriculumData.learnersByClass || it in serverStreams } ?: "Grade 7 Eta"
         val selectedSubjectCode = root.optString("selectedSubjectCode", "math")
-        val syncOutbox = root.optJSONArray("syncOutbox")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { SyncOutboxItem(it.optString("kind"), it.optString("key"), it.optString("learnerId"), it.optString("day"), it.optString("subjectId"), it.optInt("value"), it.optString("status", "pending"), it.optString("error")) } } } ?: emptyList()
+        val syncOutbox = root.optJSONArray("syncOutbox")?.let { a -> (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { SyncOutboxItem(it.optString("kind"), it.optString("key"), it.optString("learnerId"), it.optString("day"), it.optString("subjectId"), it.optInt("value"), it.optString("status", "pending"), it.optString("error"), it.optString("payload")) } } } ?: emptyList()
         val activeTerm = root.optString("activeTerm", ElimuUtils.currentTermLabel())
             .ifBlank { ElimuUtils.currentTermLabel() }
         val themeMode = runCatching {
@@ -341,7 +342,8 @@ class ElimuRepository(private val context: Context) {
                         learnerName = o.optString("learnerName"),
                         note = o.optString("note"),
                         dateDisplay = o.optString("dateDisplay"),
-                        learnerId = o.optString("learnerId")
+                        learnerId = o.optString("learnerId"),
+                        day = o.optString("day")
                     )
                 )
             }
