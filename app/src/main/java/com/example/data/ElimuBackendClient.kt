@@ -355,17 +355,20 @@ class ElimuBackendClient(
                 .put("learnerName", o.learnerName)
                 .put("note", o.note)
                 .put("category", o.category)
-                .put("dateDisplay", o.dateDisplay)
+                .put("day", o.day)
         })
 
     private suspend fun syncBatch(path: String, jsonItems: List<JSONObject>): SyncBatchOutcome = withContext(Dispatchers.IO) {
         if (jsonItems.isEmpty()) return@withContext SyncBatchOutcome(syncedCount = 0, unsupported = false)
         try {
-            request(path, "POST", JSONObject().put("items", JSONArray(jsonItems)).toString())
+            val response = request(path, "POST", JSONObject().put("items", JSONArray(jsonItems)).toString())
+            val requestedIds = jsonItems.mapNotNull { it.optString("id").takeIf(String::isNotBlank) }.toSet()
+            val acknowledged = response.optJSONArray("syncedIds")?.toStringList()?.toSet()
+                ?: if (response.optInt("saved", -1) == jsonItems.size) requestedIds else emptySet()
             SyncBatchOutcome(
-                syncedCount = jsonItems.size,
+                syncedCount = response.optInt("syncedCount", response.optInt("saved", acknowledged.size)),
                 unsupported = false,
-                syncedIds = jsonItems.mapNotNull { it.optString("id").takeIf(String::isNotBlank) }.toSet()
+                syncedIds = acknowledged
             )
         } catch (err: BackendHttpException) {
             if (err.statusCode in setOf(404, 405, 501)) {
