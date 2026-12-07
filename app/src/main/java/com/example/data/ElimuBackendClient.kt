@@ -210,6 +210,8 @@ class ElimuBackendClient(
             .put("term", term)
             .put("selections", selJson)
             .put("calendar", calendar.toJson())
+            .put("fitToTerm", false)
+            .put("save", true)
         try {
             val response = request("/api/schemes/generate", "POST", genBody.toString())
             SchemeSaveResult(response.optInt("created"), response.optInt("skipped"), response.optInt("repaired"))
@@ -230,16 +232,24 @@ class ElimuBackendClient(
         repairRows: List<GeneratedSchemeRow>,
         calendar: SchemeCalendar
     ): SchemeSaveResult = withContext(Dispatchers.IO) {
-        val generated = JSONArray().apply { rows.forEach { put(it.toJson()) } }
-        val repairs = JSONArray().apply { repairRows.forEach { put(it.toJson()) } }
+        val selections = JSONArray()
+        (rows + repairRows).groupBy { "${it.strand.trim().lowercase()}::${it.subStrand.trim().lowercase()}" }
+            .forEach { (_, lessons) ->
+                val first = lessons.first()
+                selections.put(JSONObject()
+                    .put("strand", first.strand)
+                    .put("subStrand", first.subStrand)
+                    .put("lessons", lessons.size.coerceIn(1, 100)))
+            }
         val body = JSONObject()
             .put("stream", stream)
             .put("subjectId", subjectId)
             .put("term", term)
-            .put("rows", generated)
-            .put("repairRows", repairs)
+            .put("selections", selections)
             .put("calendar", calendar.toJson())
-        val response = request("/api/schemes/bulk", "POST", body.toString())
+            .put("fitToTerm", false)
+            .put("save", true)
+        val response = request("/api/schemes/generate", "POST", body.toString())
         SchemeSaveResult(response.optInt("created"), response.optInt("skipped"), response.optInt("repaired"))
     }
 
@@ -273,6 +283,8 @@ class ElimuBackendClient(
                 .put("subject", p.subject)
                 .put("date", p.date)
                 .put("time", p.time)
+                .put("boys", p.boys)
+                .put("girls", p.girls)
                 .put("strand", p.strand)
                 .put("subStrand", p.subStrand)
                 .put("outcomes", p.outcomes)
@@ -281,6 +293,12 @@ class ElimuBackendClient(
                 .put("values", p.values)
                 .put("pcis", p.pcis)
                 .put("resources", p.resources)
+                .put("organisation", p.organisation)
+                .put("introduction", p.introduction)
+                .put("development", p.development)
+                .put("conclusion", p.conclusion)
+                .put("summary", p.summary)
+                .put("extendedActivities", p.extendedActivities)
                 .put("assessment", p.assessment)
                 .put("reflection", p.reflection)
                 .put("schemeId", p.schemeId)
@@ -301,15 +319,20 @@ class ElimuBackendClient(
                 .put("lesson", r.lesson)
                 .put("status", r.status)
                 .put("strand", r.strand)
+                .put("subStrand", r.subStrand)
+                .put("topic", r.topic)
                 .put("work", r.work)
                 .put("reflect", r.reflect)
                 .put("signed", r.signed)
+                .put("classSize", r.classSize)
+                .put("absences", r.absences)
                 .put("schemeId", r.schemeId)
+                .put("lessonPlanId", r.lessonPlanId)
                 .put("homework", r.homework)
         })
 
     suspend fun syncEvidence(items: List<EvidenceItem>): SyncBatchOutcome =
-        syncBatch("/api/evidence/sync", items.map { ev ->
+        syncBatch("/api/evidence/sync", items.filter { it.photoPath.isBlank() }.map { ev ->
             JSONObject()
                 .put("id", ev.id)
                 .put("stream", ev.className)
@@ -320,6 +343,8 @@ class ElimuBackendClient(
                 .put("tool", ev.tool)
                 .put("competency", ev.competency)
                 .put("value", ev.value)
+                .put("criteriaSummary", ev.criteriaSummary)
+                .put("isCsl", ev.isCsl)
                 .put("level", ev.level)
                 .put("evidence", ev.evidence)
                 .put("feedback", ev.feedback)
@@ -345,7 +370,11 @@ class ElimuBackendClient(
         if (jsonItems.isEmpty()) return@withContext SyncBatchOutcome(syncedCount = 0, unsupported = false)
         try {
             request(path, "POST", JSONObject().put("items", JSONArray(jsonItems)).toString())
-            SyncBatchOutcome(syncedCount = jsonItems.size, unsupported = false)
+            SyncBatchOutcome(
+                syncedCount = jsonItems.size,
+                unsupported = false,
+                syncedIds = jsonItems.mapNotNull { it.optString("id").takeIf(String::isNotBlank) }.toSet()
+            )
         } catch (err: BackendHttpException) {
             if (err.statusCode in setOf(404, 405, 501)) {
                 SyncBatchOutcome(syncedCount = 0, unsupported = true)
@@ -503,7 +532,11 @@ data class SchemeCalendar(
 }
 
 data class SchemeSaveResult(val created: Int, val skipped: Int, val repaired: Int)
-data class SyncBatchOutcome(val syncedCount: Int, val unsupported: Boolean)
+data class SyncBatchOutcome(
+    val syncedCount: Int,
+    val unsupported: Boolean,
+    val syncedIds: Set<String> = emptySet()
+)
 
 data class SchemeDesignSelection(
     val designId: String,

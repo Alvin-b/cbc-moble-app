@@ -1779,8 +1779,14 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val plansToSync = s.lessonPlans.filter { it.syncStatus != "synced" }
         val recordsToSync = s.records.filter { it.syncStatus != "synced" }
         val evidenceToSync = s.evidence.filter { it.syncStatus != "synced" }
+        val evidenceWithLocalPhotos = evidenceToSync.filter { it.photoPath.isNotBlank() }
+        val evidenceWithoutPhotos = evidenceToSync.filter { it.photoPath.isBlank() }
         val obsToSync = s.observations.filter { it.syncStatus != "synced" }
-        if (plansToSync.isEmpty() && recordsToSync.isEmpty() && evidenceToSync.isEmpty() && obsToSync.isEmpty()) {
+        if (plansToSync.isEmpty() && recordsToSync.isEmpty() && evidenceWithoutPhotos.isEmpty() && obsToSync.isEmpty()) {
+            if (evidenceWithLocalPhotos.isNotEmpty()) {
+                showToast("Evidence text is ready, but photo attachments remain on this device")
+                return
+            }
             showToast("All classroom records are up to date")
             return
         }
@@ -1794,18 +1800,20 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { cur ->
                     cur.copy(
                         isSyncingWork = false,
-                        lessonPlans = if (!pRes.unsupported && pRes.syncedCount > 0) cur.lessonPlans.map { it.copy(syncStatus = "synced") } else cur.lessonPlans,
-                        records = if (!rRes.unsupported && rRes.syncedCount > 0) cur.records.map { it.copy(syncStatus = "synced") } else cur.records,
-                        evidence = if (!eRes.unsupported && eRes.syncedCount > 0) cur.evidence.map { it.copy(syncStatus = "synced") } else cur.evidence,
-                        observations = if (!oRes.unsupported && oRes.syncedCount > 0) cur.observations.map { it.copy(syncStatus = "synced") } else cur.observations
+                        lessonPlans = if (!pRes.unsupported) cur.lessonPlans.map { if (it.id in pRes.syncedIds) it.copy(syncStatus = "synced") else it } else cur.lessonPlans,
+                        records = if (!rRes.unsupported) cur.records.map { if (it.id in rRes.syncedIds) it.copy(syncStatus = "synced") else it } else cur.records,
+                        evidence = if (!eRes.unsupported) cur.evidence.map { if (it.id in eRes.syncedIds) it.copy(syncStatus = "synced") else it } else cur.evidence,
+                        observations = if (!oRes.unsupported) cur.observations.map { if (it.id in oRes.syncedIds) it.copy(syncStatus = "synced") else it } else cur.observations
                     )
                 }
                 persistCurrentState()
                 val syncedTotal = pRes.syncedCount + rRes.syncedCount + eRes.syncedCount + oRes.syncedCount
                 val anyUnsupported = pRes.unsupported || rRes.unsupported || eRes.unsupported || oRes.unsupported
                 when {
+                    syncedTotal > 0 && evidenceWithLocalPhotos.isNotEmpty() -> showToast("Synced $syncedTotal items; evidence photos remain on this device")
                     syncedTotal > 0 && !anyUnsupported -> showToast("Synchronized $syncedTotal classroom items to school server")
                     syncedTotal > 0 -> showToast("Synced $syncedTotal items; some record types kept safely on device")
+                    evidenceWithLocalPhotos.isNotEmpty() -> showToast("Evidence photos remain on this device; no photo upload is available yet")
                     else -> showToast("School server does not yet support offline plan/portfolio sync; kept safely on device")
                 }
             }.onFailure { err ->

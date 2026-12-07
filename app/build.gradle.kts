@@ -24,7 +24,7 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     val apiBaseUrl = providers.gradleProperty("elimuApiBaseUrl")
       .orElse(providers.environmentVariable("ELIMU_API_BASE_URL"))
-      .orElse("").get()
+      .orElse("https://bright-idea-garden-557.lovable.app").get()
     buildConfigField("String", "ELIMU_API_BASE_URL", apiBaseUrl.toBuildConfigString())
   }
 
