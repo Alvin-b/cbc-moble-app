@@ -194,14 +194,14 @@ fun MeScreen(
             containerColor = c.surf,
             title = {
                 Text(
-                    text = "Clear device-only records?",
+                    text = "Clear locally stored records?",
                     color = c.ink,
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "Signing out removes device-only lesson plans, records of work, portfolio evidence, observations, and report comments stored locally on this phone. Backend attendance, marks, and schemes remain safe on the server.",
+                    text = "Signing out removes records stored on this phone, including queued or failed attendance, marks and observations that have not been confirmed by the school server, plus device-only lesson plans, records of work, portfolio evidence, timetable edits and report comments. Successfully synchronized records remain on the server.",
                     color = c.mute
                 )
             },

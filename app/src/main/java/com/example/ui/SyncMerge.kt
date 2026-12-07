@@ -5,6 +5,17 @@ import com.example.data.SyncOutboxItem
 
 private val awaitingReadBackStatuses = setOf("sent", "submitted")
 
+/** Replace an outbox row only if it is still the exact snapshot that was dispatched. */
+internal fun transitionOutboxSnapshot(
+    outbox: List<SyncOutboxItem>,
+    expected: SyncOutboxItem,
+    replacement: SyncOutboxItem,
+): List<SyncOutboxItem> {
+    val index = outbox.indexOf(expected)
+    if (index < 0) return outbox
+    return outbox.toMutableList().also { it[index] = replacement }
+}
+
 internal fun mergeServerAttendance(
     server: Map<String, AttendanceStatus>,
     local: Map<String, AttendanceStatus>,
