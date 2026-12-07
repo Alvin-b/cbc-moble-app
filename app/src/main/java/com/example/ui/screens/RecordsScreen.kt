@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -51,6 +52,7 @@ fun RecordsScreen(
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
     onOpenSchemes: () -> Unit,
+    onRefreshSchemes: (String) -> Unit,
     onSelectSubject: (String) -> Unit,
     onUpdateForm: ((RecordFormState) -> RecordFormState) -> Unit,
     onPickPlan: (String) -> Unit,
@@ -65,6 +67,12 @@ fun RecordsScreen(
     val grade = ElimuUtils.gradeOf(state.selectedClass)
     val subjects = CurriculumData.subjectsForClass(state.selectedClass)
     val subj = form.subj.ifBlank { subjects.firstOrNull()?.name ?: "Mathematics" }
+
+    LaunchedEffect(state.selectedClass, subj, state.backendConnected) {
+        if (state.backendConnected) {
+            onRefreshSchemes(subj)
+        }
+    }
 
     val subjectOptions = subjects.map { sj ->
         val hasCurr = CurriculumData.curriculumFor(grade, sj.name).isNotEmpty()
@@ -264,19 +272,31 @@ fun RecordsScreen(
 
             if (schemeOptions.size > 1) {
                 ElimuDropdownField(
-                    label = if (planOptions.size > 1) "Or fill from scheme of work" else "Fill from scheme of work",
+                    label = if (planOptions.size > 1) "Or fill from backend scheme of work" else "Fill from backend scheme of work",
                     selectedValue = form.schemeId,
                     options = schemeOptions,
                     onSelect = onPickScheme,
                     testTag = "record_scheme_dropdown"
                 )
-            } else if (planOptions.size <= 1) {
+            } else {
                 Spacer(modifier = Modifier.height(6.dp))
-                ElimuGhostButton(
-                    text = "Open Schemes of work to load lessons",
-                    onClick = onOpenSchemes,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ElimuGhostButton(
+                        text = "Open Schemes of work",
+                        onClick = onOpenSchemes,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (state.backendConnected) {
+                        ElimuGhostButton(
+                            text = "Refresh schemes",
+                            onClick = { onRefreshSchemes(subj) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
 
             ElimuDropdownField(

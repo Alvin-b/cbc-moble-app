@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +55,7 @@ fun LessonPlansScreen(
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
     onOpenSchemes: () -> Unit,
+    onRefreshSchemes: (String) -> Unit,
     onSelectSubject: (String) -> Unit,
     onUpdateForm: ((PlanFormState) -> PlanFormState) -> Unit,
     onPickScheme: (String) -> Unit,
@@ -68,6 +70,12 @@ fun LessonPlansScreen(
     val grade = ElimuUtils.gradeOf(state.selectedClass)
     val subjects = CurriculumData.subjectsForClass(state.selectedClass)
     val subj = form.subj.ifBlank { subjects.firstOrNull()?.name ?: "Mathematics" }
+
+    LaunchedEffect(state.selectedClass, subj, state.backendConnected) {
+        if (state.backendConnected) {
+            onRefreshSchemes(subj)
+        }
+    }
     val currRows = CurriculumData.curriculumFor(grade, subj)
     val learners = state.learnersForClass(state.selectedClass)
     val today = ElimuUtils.todayIso()
@@ -133,7 +141,7 @@ fun LessonPlansScreen(
 
             if (schemeOptions.size > 1) {
                 ElimuDropdownField(
-                    label = "Start from scheme of work",
+                    label = "Start from backend scheme of work",
                     selectedValue = form.from,
                     options = schemeOptions,
                     onSelect = onPickScheme,
@@ -150,16 +158,32 @@ fun LessonPlansScreen(
             } else {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "No Scheme of Work loaded for $subj yet. Create or load your shared scheme first.",
+                    text = if (state.backendConnected) {
+                        "No backend Scheme of Work loaded for $subj yet. Generate one in Schemes of work first."
+                    } else {
+                        "Connect to the backend in Schemes of work to load your generated schemes here."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = c.mute
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                ElimuGhostButton(
-                    text = "Open Schemes of work",
-                    onClick = onOpenSchemes,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ElimuGhostButton(
+                        text = "Open Schemes of work",
+                        onClick = onOpenSchemes,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (state.backendConnected) {
+                        ElimuGhostButton(
+                            text = "Refresh schemes",
+                            onClick = { onRefreshSchemes(subj) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
             }
 
             if (currRows.isNotEmpty()) {

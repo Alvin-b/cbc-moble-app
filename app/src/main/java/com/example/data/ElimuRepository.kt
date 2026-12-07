@@ -35,7 +35,7 @@ data class PersistedAppState(
     val sbaMarks: Map<String, Int?> = emptyMap(),
     val observations: List<ObservationItem> = emptyList(),
     val evidence: List<EvidenceItem> = emptyList(),
-    val schemes: List<SchemeEntry> = if (BuildConfig.DEBUG) CurriculumData.seedSchemes() else emptyList(),
+    val schemes: List<SchemeEntry> = emptyList(),
     val lessonPlans: List<LessonPlanEntry> = emptyList(),
     val records: List<RecordOfWorkEntry> = emptyList(),
     val timetable: List<TimetableEntry> = if (BuildConfig.DEBUG) CurriculumData.seedEditableTimetable() else emptyList(),

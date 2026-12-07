@@ -150,6 +150,7 @@ fun ElimuApp(
             if (!isLoggedIn) {
                 onRouteChanged(null)
                 LoginScreen(
+                    initialBackendUrl = state.backendUrl,
                     errorMessage = state.loginError,
                     isSigningIn = state.isSigningIn,
                     onLogin = viewModel::login,
@@ -520,6 +521,7 @@ private fun ElimuNavHost(
                 },
                 onTermChange = viewModel::setActiveTerm,
                 onThemeChange = viewModel::setThemeMode,
+                onConnectBackend = viewModel::login,
                 onSyncWork = viewModel::syncPendingClassroomWork,
                 onLogout = viewModel::logout
             )
@@ -570,6 +572,7 @@ private fun ElimuNavHost(
                 onBack = goBackToServices,
                 onSelectSubject = viewModel::selectSchemeSubject,
                 onTermChange = viewModel::setActiveTerm,
+                onConnectBackend = viewModel::login,
                 onGenerateSchemes = viewModel::generateSchemes,
                 onPlanFromScheme = { scheme ->
                     viewModel.preparePlanFromScheme(scheme)
@@ -590,6 +593,7 @@ private fun ElimuNavHost(
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
                 onOpenSchemes = { navigateToRoute(navController, ElimuRoutes.SCHEMES) },
+                onRefreshSchemes = viewModel::fetchSchemesForSubject,
                 onSelectSubject = viewModel::selectPlanSubject,
                 onUpdateForm = viewModel::updatePlanForm,
                 onPickScheme = viewModel::pickPlanFromSchemeId,
@@ -610,6 +614,7 @@ private fun ElimuNavHost(
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
                 onOpenSchemes = { navigateToRoute(navController, ElimuRoutes.SCHEMES) },
+                onRefreshSchemes = viewModel::fetchSchemesForSubject,
                 onSelectSubject = viewModel::selectRecordSubject,
                 onUpdateForm = viewModel::updateRecordForm,
                 onPickPlan = viewModel::pickRecordFromPlanId,

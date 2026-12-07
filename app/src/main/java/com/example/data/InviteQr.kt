@@ -18,3 +18,20 @@ fun extractElimuInvitationCode(qrContent: String): String? {
     val candidate = queryCode ?: invitePathPattern.find(uri.path.orEmpty())?.groupValues?.getOrNull(1)
     return candidate?.takeIf(inviteTokenPattern::matches)?.lowercase()
 }
+
+/** Extract the backend scheme://host[:port] origin from an invitation link QR, if valid. */
+fun extractElimuBaseUrl(qrContent: String): String? {
+    val uri = runCatching { java.net.URI(qrContent.trim()) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    val host = uri.host?.lowercase() ?: return null
+    if (scheme !in setOf("https", "http") || host.isBlank()) return null
+    return buildString {
+        append(scheme)
+        append("://")
+        append(host)
+        if (uri.port != -1) {
+            append(":")
+            append(uri.port)
+        }
+    }
+}

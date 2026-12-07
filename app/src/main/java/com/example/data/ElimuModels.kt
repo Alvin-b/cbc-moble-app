@@ -387,6 +387,18 @@ object ElimuUtils {
         return "Term $termNum ${currentYear()}"
     }
 
+    fun sameTerm(a: String, b: String): Boolean {
+        val normA = a.trim().lowercase()
+        val normB = b.trim().lowercase()
+        if (normA == normB) return true
+        val numA = Regex("term\\s*(\\d+)").find(normA)?.groupValues?.getOrNull(1)
+        val numB = Regex("term\\s*(\\d+)").find(normB)?.groupValues?.getOrNull(1)
+        if (numA == null || numB == null || numA != numB) return false
+        val yearA = Regex("(20\\d{2})").find(normA)?.groupValues?.getOrNull(1)
+        val yearB = Regex("(20\\d{2})").find(normB)?.groupValues?.getOrNull(1)
+        return yearA == null || yearB == null || yearA == yearB
+    }
+
     fun attKey(dateIso: String, className: String, learnerIndex: Int): String =
         "$dateIso|$className|$learnerIndex"
 

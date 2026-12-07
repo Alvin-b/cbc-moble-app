@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
 import com.example.ui.ElimuUiState
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.ElimuDropdownField
@@ -50,6 +52,7 @@ fun MeScreen(
     onSelectClass: (String) -> Unit,
     onTermChange: (String) -> Unit,
     onThemeChange: (ThemeMode) -> Unit,
+    onConnectBackend: (String, String, String, String) -> Unit,
     onSyncWork: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -63,6 +66,10 @@ fun MeScreen(
             .map { DropdownOption(it, it) }
     }
     var showLogoutConfirm by remember { mutableStateOf(false) }
+    var showConnectDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(state.backendConnected) {
+        if (state.backendConnected) showConnectDialog = false
+    }
 
     Box(
         modifier = Modifier
@@ -146,6 +153,27 @@ fun MeScreen(
                 )
             }
 
+            ElimuSectionTitle(title = "School backend connection")
+
+            Text(
+                text = if (state.backendConnected) {
+                    "Connected to ${state.backendUrl.ifBlank { "ElimuTrack School Server" }}"
+                } else {
+                    "Not connected to backend. Connect to generate & load shared Schemes of Work."
+                },
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                color = if (state.backendConnected) c.ok else c.warn,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+            if (!state.backendConnected) {
+                ElimuGhostButton(
+                    text = "Connect to school backend",
+                    onClick = { showConnectDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
             ElimuSectionTitle(title = "Classroom sync")
 
             val pending = state.pendingSyncCount()
@@ -220,6 +248,16 @@ fun MeScreen(
                     Text("Stay signed in", color = c.teal)
                 }
             }
+        )
+    }
+
+    if (showConnectDialog) {
+        ConnectBackendDialog(
+            initialUrl = state.backendUrl.ifBlank { BuildConfig.ELIMU_API_BASE_URL.trim() },
+            isSigningIn = state.isSigningIn,
+            errorMessage = state.loginError,
+            onDismiss = { showConnectDialog = false },
+            onConnect = onConnectBackend
         )
     }
 }

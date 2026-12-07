@@ -16,6 +16,15 @@ import org.junit.Test
 class CbeEnhancementsTest {
 
     @Test
+    fun sameTerm_matchesWithOrWithoutYear() {
+        assertTrue(ElimuUtils.sameTerm("Term 3", "Term 3 2026"))
+        assertTrue(ElimuUtils.sameTerm("term 2 2026", "TERM 2"))
+        assertTrue(ElimuUtils.sameTerm("Term 1 2026", "Term 1 2026"))
+        assertFalse(ElimuUtils.sameTerm("Term 1 2026", "Term 2 2026"))
+        assertFalse(ElimuUtils.sameTerm("Term 3 2025", "Term 3 2026"))
+    }
+
+    @Test
     fun subBandLevel_coversAllKnecEightPointBoundaries() {
         assertEquals("", ElimuUtils.subBandLevel(null))
         assertEquals("EE1", ElimuUtils.subBandLevel(100))

@@ -194,6 +194,34 @@ class ElimuBackendClient(
         request("/api/marks", "PUT", JSONObject().put("items", items).toString())
     }
 
+    suspend fun generateSchemes(
+        stream: String,
+        subjectId: String,
+        term: String,
+        selections: List<SchemeDesignSelection>,
+        rows: List<GeneratedSchemeRow>,
+        repairRows: List<GeneratedSchemeRow>,
+        calendar: SchemeCalendar
+    ): SchemeSaveResult = withContext(Dispatchers.IO) {
+        val selJson = JSONArray().apply { selections.forEach { put(it.toJson()) } }
+        val genBody = JSONObject()
+            .put("stream", stream)
+            .put("subjectId", subjectId)
+            .put("term", term)
+            .put("selections", selJson)
+            .put("calendar", calendar.toJson())
+        try {
+            val response = request("/api/schemes/generate", "POST", genBody.toString())
+            SchemeSaveResult(response.optInt("created"), response.optInt("skipped"), response.optInt("repaired"))
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) {
+                saveSchemeBulk(stream, subjectId, term, rows, repairRows, calendar)
+            } else {
+                throw err
+            }
+        }
+    }
+
     suspend fun saveSchemeBulk(
         stream: String,
         subjectId: String,
@@ -379,7 +407,11 @@ class ElimuBackendClient(
 
     companion object {
         fun validateBaseUrl(raw: String, debugBuild: Boolean): String {
-            val normalized = raw.trim().trimEnd('/')
+            var normalized = raw.trim().trimEnd('/')
+            val uiSuffixes = listOf("/schemes", "/timetable", "/login", "/dashboard", "/marksbook")
+            uiSuffixes.firstOrNull { normalized.endsWith(it, ignoreCase = true) }?.let { suffix ->
+                normalized = normalized.dropLast(suffix.length).trimEnd('/')
+            }
             val uri = Uri.parse(normalized)
             val scheme = uri.scheme?.lowercase()
             val host = uri.host?.lowercase()
@@ -472,3 +504,18 @@ data class SchemeCalendar(
 
 data class SchemeSaveResult(val created: Int, val skipped: Int, val repaired: Int)
 data class SyncBatchOutcome(val syncedCount: Int, val unsupported: Boolean)
+
+data class SchemeDesignSelection(
+    val designId: String,
+    val strand: String,
+    val subStrand: String,
+    val lessons: Int,
+    val isRepair: Boolean = false
+) {
+    fun toJson() = JSONObject()
+        .put("designId", designId)
+        .put("strand", strand)
+        .put("subStrand", subStrand)
+        .put("lessons", lessons)
+        .put("isRepair", isRepair)
+}
