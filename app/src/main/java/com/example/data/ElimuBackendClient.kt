@@ -232,24 +232,16 @@ class ElimuBackendClient(
         repairRows: List<GeneratedSchemeRow>,
         calendar: SchemeCalendar
     ): SchemeSaveResult = withContext(Dispatchers.IO) {
-        val selections = JSONArray()
-        (rows + repairRows).groupBy { "${it.strand.trim().lowercase()}::${it.subStrand.trim().lowercase()}" }
-            .forEach { (_, lessons) ->
-                val first = lessons.first()
-                selections.put(JSONObject()
-                    .put("strand", first.strand)
-                    .put("subStrand", first.subStrand)
-                    .put("lessons", lessons.size.coerceIn(1, 100)))
-            }
+        val generated = JSONArray().apply { rows.forEach { put(it.toJson()) } }
+        val repairs = JSONArray().apply { repairRows.forEach { put(it.toJson()) } }
         val body = JSONObject()
             .put("stream", stream)
             .put("subjectId", subjectId)
             .put("term", term)
-            .put("selections", selections)
+            .put("rows", generated)
+            .put("repairRows", repairs)
             .put("calendar", calendar.toJson())
-            .put("fitToTerm", false)
-            .put("save", true)
-        val response = request("/api/schemes/generate", "POST", body.toString())
+        val response = request("/api/schemes/bulk", "POST", body.toString())
         SchemeSaveResult(response.optInt("created"), response.optInt("skipped"), response.optInt("repaired"))
     }
 
