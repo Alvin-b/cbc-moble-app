@@ -150,7 +150,6 @@ fun ElimuApp(
             if (!isLoggedIn) {
                 onRouteChanged(null)
                 LoginScreen(
-                    initialBackendUrl = state.backendUrl,
                     errorMessage = state.loginError,
                     isSigningIn = state.isSigningIn,
                     onLogin = viewModel::login,

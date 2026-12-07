@@ -366,7 +366,6 @@ class ElimuRepository(private val context: Context) {
                         dateDisplay = o.optString("dateDisplay"),
                         learnerId = o.optString("learnerId"),
                         category = o.optString("category"),
-                        category = o.optString("category"),
                         syncStatus = o.optString("syncStatus", "local"),
                         day = o.optString("day")
                     )

@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
 import com.example.ui.ElimuUiState
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.ElimuDropdownField
@@ -157,9 +156,9 @@ fun MeScreen(
 
             Text(
                 text = if (state.backendConnected) {
-                    "Connected to ${state.backendUrl.ifBlank { "ElimuTrack School Server" }}"
+                    "Connected \u00B7 ${state.schoolName.ifBlank { "ElimuTrack School Backend" }}"
                 } else {
-                    "Not connected to backend. Connect to generate & load shared Schemes of Work."
+                    "Not connected to backend. Sign in to generate & load shared Schemes of Work."
                 },
                 style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                 color = if (state.backendConnected) c.ok else c.warn,
@@ -253,7 +252,6 @@ fun MeScreen(
 
     if (showConnectDialog) {
         ConnectBackendDialog(
-            initialUrl = state.backendUrl.ifBlank { BuildConfig.ELIMU_API_BASE_URL.trim() },
             isSigningIn = state.isSigningIn,
             errorMessage = state.loginError,
             onDismiss = { showConnectDialog = false },

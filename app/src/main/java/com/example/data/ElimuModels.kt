@@ -375,8 +375,6 @@ object ElimuUtils {
         return fmt.format(Date())
     }
 
-    fun todayIso(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-
     fun currentYear(): Int {
         return Calendar.getInstance().get(Calendar.YEAR)
     }

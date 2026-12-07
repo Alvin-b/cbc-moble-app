@@ -308,7 +308,6 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 attendance = if (sameAccount) it.attendance else emptyMap(),
                 marks = if (sameAccount) it.marks else emptyMap(),
                 sbaMarks = if (sameAccount) it.sbaMarks else emptyMap(),
-                sbaMarks = if (sameAccount) it.sbaMarks else emptyMap(),
                 syncOutbox = if (sameAccount) it.syncOutbox else emptyList(),
                 observations = if (sameAccount) it.observations else emptyList(),
                 evidence = if (sameAccount) it.evidence else emptyList(),
@@ -409,19 +408,19 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         if (baseUrl.isBlank()) {
             if (BuildConfig.DEBUG) {
                 if (trimmed.isEmpty()) {
-                    _uiState.update { it.copy(loginError = "Enter your username (or School Server URL to connect to backend).") }
+                    _uiState.update { it.copy(loginError = "Enter your email or username to sign in.") }
                     return
                 }
                 val formatted = trimmed.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
                 _uiState.update { it.copy(user = formatted, loginError = "", backendConnected = false, serverStreams = emptyList()) }
                 persistCurrentState()
             } else {
-                _uiState.update { it.copy(loginError = "Enter your school server URL to sign in.") }
+                _uiState.update { it.copy(loginError = "School backend connection is not configured for this build.") }
             }
             return
         }
         if (schoolCode.trim().isEmpty() || trimmed.isEmpty() || password.isEmpty()) {
-            _uiState.update { it.copy(loginError = "Enter your school code, username and password.") }
+            _uiState.update { it.copy(loginError = "Enter your school code, email or username, and password.") }
             return
         }
         authenticate(baseUrl) { client -> client.login(schoolCode.trim(), trimmed, password) }
@@ -431,7 +430,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val code = inviteCode.trim()
         val baseUrl = baseUrlInput.trim().ifBlank { BuildConfig.ELIMU_API_BASE_URL.trim() }
         if (baseUrl.isBlank()) {
-            _uiState.update { it.copy(loginError = "Enter your school server URL or scan your invitation link QR to connect.") }
+            _uiState.update { it.copy(loginError = "School backend connection is not configured. Scan your invitation QR code to connect.") }
             return
         }
         if (code.isEmpty() || password.isEmpty()) {
@@ -1084,7 +1083,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         selections: List<SchemeDesignSelection>,
         rows: List<GeneratedSchemeRow>,
         repairRows: List<GeneratedSchemeRow>,
-        calendar: SchemeCalendar
+        calendar: SchemeCalendar,
+        fitToTerm: Boolean = false
     ) {
         val s = _uiState.value
         val subject = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == s.schemeForm.subj }
@@ -1097,16 +1097,43 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val client = backend
         if (client == null || !s.backendConnected) {
             _uiState.update {
-                it.copy(schemeError = "Connect to the school backend to generate Schemes of Work.")
+                it.copy(schemeError = "Sign in to the school backend to generate Schemes of Work.")
             }
-            showToast("Connect to the school backend first")
+            showToast("Sign in to the school backend first")
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(schemeLoading = true, schemeError = "") }
             runCatching {
-                client.generateSchemes(s.selectedClass, subject.code, term, selections, rows, repairRows, calendar)
+                client.generateSchemes(
+                    stream = s.selectedClass,
+                    subjectId = subject.code,
+                    term = term,
+                    selections = selections,
+                    rows = rows,
+                    repairRows = repairRows,
+                    calendar = calendar,
+                    fitToTerm = fitToTerm
+                )
             }.onSuccess { result ->
+                if (result.generatedRows.isNotEmpty()) {
+                    val normalizedRows = result.generatedRows.map { row ->
+                        row.copy(
+                            subject = subject.name,
+                            term = row.term.ifBlank { term }
+                        )
+                    }
+                    _uiState.update { current ->
+                        val retained = current.schemes.filterNot { existing ->
+                            (existing.className == s.selectedClass &&
+                                existing.subject == subject.name &&
+                                ElimuUtils.sameTerm(existing.term, term)) ||
+                                existing.id.startsWith("local_") ||
+                                existing.id.startsWith("seed_")
+                        }
+                        current.copy(schemes = retained + normalizedRows)
+                    }
+                }
                 val message = buildList {
                     if (result.created > 0) add("${result.created} lessons generated on backend")
                     if (result.repaired > 0) add("${result.repaired} existing rows filled")
@@ -1132,7 +1159,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             ?: return
         viewModelScope.launch {
             _uiState.update { it.copy(schemeLoading = true, schemeError = "") }
-            val designsResult = if ("kicd" in s.teacherServices) runCatching {
+            val canLoadDesigns = "kicd" in s.teacherServices || "schemes" in s.teacherServices
+            val designsResult = if (canLoadDesigns) runCatching {
                 client.listCurriculum(ElimuUtils.gradeOf(s.selectedClass), subject.code)
             } else Result.success(emptyList())
             val rowsResult = if ("schemes" in s.teacherServices) runCatching {
@@ -1167,7 +1195,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { remote ->
                     _uiState.update { current ->
                         val retained = current.schemes.filterNot {
-                            it.className == s.selectedClass && it.subject == subject.name
+                            (it.className == s.selectedClass && it.subject == subject.name) ||
+                                it.id.startsWith("local_") || it.id.startsWith("seed_")
                         }
                         current.copy(schemes = retained + remote.map { item -> item.copy(subject = subject.name) })
                     }

@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
-import com.example.BuildConfig
 import com.example.data.decodeInvitationQrImage
 import com.example.data.extractElimuBaseUrl
 import com.example.data.extractElimuInvitationCode
@@ -42,7 +41,6 @@ import kotlinx.coroutines.withContext
 
 @Composable
 fun LoginScreen(
-    initialBackendUrl: String,
     errorMessage: String,
     isSigningIn: Boolean,
     onLogin: (String, String, String, String) -> Unit,
@@ -50,9 +48,7 @@ fun LoginScreen(
 ) {
     val c = ElimuTheme.colors
     var invitationMode by rememberSaveable { mutableStateOf(false) }
-    var serverUrl by rememberSaveable(initialBackendUrl) {
-        mutableStateOf(initialBackendUrl.ifBlank { BuildConfig.ELIMU_API_BASE_URL.trim() })
-    }
+    var scannedOriginUrl by rememberSaveable { mutableStateOf("") }
     var schoolCode by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var inviteCode by rememberSaveable { mutableStateOf("") }
@@ -67,8 +63,8 @@ fun LoginScreen(
     fun applyInvitationQr(payload: String?) {
         val code = payload?.let(::extractElimuInvitationCode)
         val qrOrigin = payload?.let(::extractElimuBaseUrl)
-        if (!qrOrigin.isNullOrBlank() && serverUrl.isBlank()) {
-            serverUrl = qrOrigin
+        if (!qrOrigin.isNullOrBlank()) {
+            scannedOriginUrl = qrOrigin
         }
         if (code == null) {
             qrMessage = "That QR is not a valid ElimuTrack invitation. Scan another or enter the code manually."
@@ -98,8 +94,8 @@ fun LoginScreen(
 
     val submit = {
         focusManager.clearFocus()
-        if (invitationMode) onAcceptInvitation(serverUrl, inviteCode, password)
-        else onLogin(serverUrl, schoolCode, username, password)
+        if (invitationMode) onAcceptInvitation(scannedOriginUrl, inviteCode, password)
+        else onLogin("", schoolCode, username, password)
     }
 
     Box(
@@ -132,8 +128,8 @@ fun LoginScreen(
             Text("ElimuTrack Teacher", style = MaterialTheme.typography.headlineLarge, color = c.ink)
             Spacer(Modifier.height(4.dp))
             Text(
-                if (invitationMode) "Set up your teacher account using the invitation from your school."
-                else "Connect to your school's ElimuTrack backend to generate Schemes of Work and sync classroom records.",
+                if (invitationMode) "Scan the invitation QR from your school administrator or enter the invitation code."
+                else "Sign in with your School Code, email or username, and password.",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.mute
             )
@@ -142,21 +138,6 @@ fun LoginScreen(
                 FilterChip(selected = !invitationMode, onClick = { invitationMode = false }, label = { Text("Sign in") })
                 FilterChip(selected = invitationMode, onClick = { invitationMode = true }, label = { Text("Accept invitation") })
             }
-
-            ElimuTextField(
-                value = serverUrl,
-                onValueChange = { serverUrl = it },
-                label = "School server URL",
-                placeholder = "https://your-school.elimutrack.app",
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    capitalization = KeyboardCapitalization.None,
-                    autoCorrectEnabled = false,
-                    imeAction = ImeAction.Next
-                ),
-                keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                testTag = "server_url_input"
-            )
 
             if (invitationMode) {
                 Spacer(Modifier.height(8.dp))
@@ -208,6 +189,7 @@ fun LoginScreen(
                     value = schoolCode,
                     onValueChange = { schoolCode = it },
                     label = "School code",
+                    placeholder = "e.g. ELMT-XXXX",
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                     testTag = "school_code_input"
@@ -215,8 +197,8 @@ fun LoginScreen(
                 ElimuTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = "Username",
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    label = "Email or username",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
                     testTag = "username_input"
                 )
@@ -252,11 +234,7 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                if (BuildConfig.DEBUG) {
-                    "Enter your ElimuTrack server URL (https://...) to connect to the live backend. Leave Server URL blank in debug mode only for offline UI preview."
-                } else {
-                    "Your school server connection and session are encrypted on this device and verified with the backend when the app starts."
-                },
+                "Your teacher session is encrypted on this device and synced automatically with your school's ElimuTrack account.",
                 style = MaterialTheme.typography.bodySmall,
                 color = c.mute
             )

@@ -56,7 +56,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.BuildConfig
 import com.example.data.CurriculumData
 import com.example.data.ElimuUtils
 import com.example.data.GeneratedSchemeRow
@@ -95,7 +94,7 @@ fun SchemesScreen(
     onSelectSubject: (String) -> Unit,
     onTermChange: (String) -> Unit,
     onConnectBackend: (String, String, String, String) -> Unit,
-    onGenerateSchemes: (String, List<SchemeDesignSelection>, List<GeneratedSchemeRow>, List<GeneratedSchemeRow>, SchemeCalendar) -> Unit,
+    onGenerateSchemes: (String, List<SchemeDesignSelection>, List<GeneratedSchemeRow>, List<GeneratedSchemeRow>, SchemeCalendar, Boolean) -> Unit,
     onPlanFromScheme: (SchemeEntry) -> Unit,
     onRecordFromScheme: (SchemeEntry) -> Unit,
     onDeleteScheme: (String) -> Unit
@@ -118,7 +117,7 @@ fun SchemesScreen(
         }
     }
     val sortSubjectId = subjects.firstOrNull { it.name == subjectName }?.code.orEmpty()
-    val usePureBackendDesigns = state.backendConnected && "kicd" in state.teacherServices
+    val usePureBackendDesigns = state.backendConnected && ("kicd" in state.teacherServices || "schemes" in state.teacherServices)
     val designs = remember(state.schemeDesigns, localDesigns, sortSubjectId, usePureBackendDesigns) {
         if (usePureBackendDesigns) {
             mergeSchemeDesigns(state.schemeDesigns, emptyList(), sortSubjectId)
@@ -142,6 +141,7 @@ fun SchemesScreen(
 
     val selected = remember(state.selectedClass, subjectName, term) { mutableStateMapOf<String, Boolean>() }
     val allocations = remember(state.selectedClass, subjectName, term) { mutableStateMapOf<String, Int>() }
+    var fitToTermRequested by remember(state.selectedClass, subjectName, term) { mutableStateOf(false) }
     val termOptions = (listOf(term) + (year..year + 1).flatMap { y -> (1..3).map { "Term $it $y" } } + state.schemes.map { it.term }).distinct().sorted()
     val saved = state.schemes
         .filter { it.className == state.selectedClass && it.subject == subjectName && ElimuUtils.sameTerm(it.term, term) }
@@ -227,7 +227,7 @@ fun SchemesScreen(
                             color = c.ok
                         )
                         Text(
-                            text = state.backendUrl.ifBlank { "ElimuTrack School Server" },
+                            text = state.schoolName.ifBlank { "ElimuTrack School Backend" },
                             style = MaterialTheme.typography.bodySmall,
                             color = c.mute,
                             maxLines = 1,
@@ -285,6 +285,7 @@ fun SchemesScreen(
                 ElimuGhostButton("Select all", { designs.forEach { selected[it.id] = true } }, modifier = Modifier.weight(1f))
                 ElimuGhostButton("Clear", { selected.clear() }, modifier = Modifier.weight(1f))
                 ElimuGhostButton("Fit to term", {
+                    fitToTermRequested = true
                     fitSchemeLessonCounts(newDesigns.map { it.suggestedLessons }, freeSlots.size)?.let { counts ->
                         newDesigns.forEachIndexed { index, design -> allocations[design.id] = counts[index] }
                     }
@@ -293,8 +294,8 @@ fun SchemesScreen(
 
             if (state.schemeLoading) Text("Communicating with ElimuTrack backend…", color = c.teal, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             if (state.schemeError.isNotBlank()) Text(state.schemeError, color = c.bad, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
-            if (state.backendConnected && "kicd" !in state.teacherServices) {
-                Text("Showing bundled curriculum while KICD Designs access is unavailable. Ask your administrator to enable KICD Designs.", color = c.warn, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
+            if (state.backendConnected && "kicd" !in state.teacherServices && "schemes" !in state.teacherServices) {
+                Text("Showing bundled curriculum while KICD Designs access is unavailable. Ask your administrator to enable Schemes or KICD Designs.", color = c.warn, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             }
             if (designs.isEmpty() && state.backendConnected && !state.schemeLoading) {
                 Text("No active curriculum designs were returned by the backend for $grade · $subjectName.", color = c.warn, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
@@ -378,7 +379,10 @@ fun SchemesScreen(
                                                 label = "Lessons",
                                                 selectedValue = countFor(design).toString(),
                                                 options = (1..40).map { DropdownOption(it.toString(), it.toString()) },
-                                                onSelect = { allocations[design.id] = it.toInt() },
+                                                onSelect = {
+                                                    fitToTermRequested = false
+                                                    allocations[design.id] = it.toInt()
+                                                },
                                                 modifier = Modifier.width(88.dp)
                                             )
                                         }
@@ -452,7 +456,7 @@ fun SchemesScreen(
                             outcomeText, experienceText,
                             design.inquiry.filter(String::isNotBlank).joinToString("\n"), design.resources.filter(String::isNotBlank).joinToString(", "), design.assessment.filter(String::isNotBlank).joinToString(", "))
                     }
-                    onGenerateSchemes(term, selections, rows, repairs, calendar)
+                    onGenerateSchemes(term, selections, rows, repairs, calendar, fitToTermRequested)
                 },
                 enabled = canSave,
                 modifier = Modifier.fillMaxWidth(),
@@ -586,7 +590,6 @@ fun SchemesScreen(
 
     if (showConnectDialog) {
         ConnectBackendDialog(
-            initialUrl = state.backendUrl.ifBlank { BuildConfig.ELIMU_API_BASE_URL.trim() },
             isSigningIn = state.isSigningIn,
             errorMessage = state.loginError,
             onDismiss = { showConnectDialog = false },
@@ -727,14 +730,12 @@ private fun SchemeBodyCell(text: String, width: Dp, bold: Boolean = false) {
 
 @Composable
 fun ConnectBackendDialog(
-    initialUrl: String,
     isSigningIn: Boolean,
     errorMessage: String,
     onDismiss: () -> Unit,
     onConnect: (String, String, String, String) -> Unit
 ) {
     val c = ElimuTheme.colors
-    var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var schoolCode by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -742,32 +743,27 @@ fun ConnectBackendDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.surf,
-        title = { Text("Connect to ElimuTrack backend", color = c.ink, fontWeight = FontWeight.Bold) },
+        title = { Text("Sign in to ElimuTrack", color = c.ink, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Sign in with your school backend URL so Schemes of Work are generated and synced with the server.",
+                    "Sign in with your school code, email or username, and password so Schemes of Work are generated and synced with the backend.",
                     style = MaterialTheme.typography.bodySmall,
                     color = c.mute
-                )
-                ElimuTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = "School server URL",
-                    placeholder = "https://your-school.elimutrack.app",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
                 )
                 ElimuTextField(
                     value = schoolCode,
                     onValueChange = { schoolCode = it },
                     label = "School code",
+                    placeholder = "e.g. ELMT-XXXX",
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false)
                 )
                 ElimuTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = "Username",
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
+                    label = "Email or username",
+                    placeholder = "teacher@school.ac.ke",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false)
                 )
                 ElimuTextField(
                     value = password,
@@ -784,7 +780,7 @@ fun ConnectBackendDialog(
         confirmButton = {
             TextButton(
                 enabled = !isSigningIn,
-                onClick = { onConnect(url, schoolCode, username, password) }
+                onClick = { onConnect("", schoolCode, username, password) }
             ) {
                 Text(if (isSigningIn) "Connecting…" else "Connect", color = c.teal, fontWeight = FontWeight.Bold)
             }
