@@ -114,7 +114,8 @@ data class ElimuUiState(
             records.isNotEmpty() ||
             evidence.isNotEmpty() ||
             observations.isNotEmpty() ||
-            reportComments.isNotEmpty()
+            reportComments.isNotEmpty() ||
+            syncOutbox.any { it.status !in setOf("sent", "submitted") }
 
     fun learnersForClass(className: String): List<BackendLearner> =
         if (backendConnected || offlineMode) serverLearners.filter { it.stream == className }
@@ -565,7 +566,10 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             val grants = _uiState.value.teacherServices
             _uiState.value.syncOutbox.toList().forEach { item ->
                 if (item.status == "submitted" || item.status == "sent" || (item.kind == "attendance" && "attendance" !in grants) || (item.kind == "marks" && "marks" !in grants) || (item.kind == "observation" && "observations" !in grants)) return@forEach
-                _uiState.update { state -> state.copy(syncOutbox = state.syncOutbox.map { if (it.kind == item.kind && it.key == item.key) it.copy(status = "sending", error = "") else it }) }; persistCurrentState()
+                val sending = item.copy(status = "sending", error = "")
+                _uiState.update { state -> state.copy(syncOutbox = transitionOutboxSnapshot(state.syncOutbox, item, sending)) }
+                if (_uiState.value.syncOutbox.none { it == sending }) return@forEach
+                persistCurrentState()
                 val result = runCatching {
                     when (item.kind) {
                         "attendance" -> client.saveAttendance(listOf(BackendAttendance(item.learnerId, item.day, if (item.value == 1) AttendanceStatus.ABSENT else AttendanceStatus.PRESENT)))
@@ -574,7 +578,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                         else -> error("Unsupported queued write type")
                     }
                 }
-                _uiState.update { state -> state.copy(syncOutbox = state.syncOutbox.map { if (it.kind == item.kind && it.key == item.key) it.copy(status = if (result.isSuccess) "submitted" else "failed", error = result.exceptionOrNull()?.message.orEmpty()) else it }) }; persistCurrentState()
+                val completed = sending.copy(
+                    status = if (result.isSuccess) "submitted" else "failed",
+                    error = result.exceptionOrNull()?.message.orEmpty(),
+                )
+                _uiState.update { state -> state.copy(syncOutbox = transitionOutboxSnapshot(state.syncOutbox, sending, completed)) }
+                persistCurrentState()
             }
             refreshTeacherRecords()
             } finally {

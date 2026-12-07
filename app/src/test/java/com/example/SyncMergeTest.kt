@@ -6,10 +6,29 @@ import com.example.ui.mergeServerAttendance
 import com.example.ui.mergeServerMarks
 import com.example.ui.reconcileAttendanceOutbox
 import com.example.ui.reconcileMarksOutbox
+import com.example.ui.transitionOutboxSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SyncMergeTest {
+    @Test
+    fun staleInFlightCompletionDoesNotTransitionNewerSameKeyEdit() {
+        val sending = SyncOutboxItem("marks", "class|learner|math", "learner", subjectId = "math", value = 40, status = "sending")
+        val newerEdit = sending.copy(value = 85, status = "pending")
+
+        assertEquals(listOf(newerEdit), transitionOutboxSnapshot(listOf(newerEdit), sending, sending.copy(status = "submitted")))
+    }
+
+    @Test
+    fun matchingInFlightSnapshotCanTransitionToSubmitted() {
+        val sending = SyncOutboxItem("attendance", "day|class|learner", "learner", value = 1, status = "sending")
+
+        assertEquals(
+            listOf(sending.copy(status = "submitted")),
+            transitionOutboxSnapshot(listOf(sending), sending, sending.copy(status = "submitted")),
+        )
+    }
+
     @Test
     fun serverAttendanceWinsForCleanRecordsAndPendingLocalEditsRemainVisible() {
         val server = mapOf(
