@@ -315,4 +315,112 @@ class CbeEnhancementsTest {
         assertEquals("", PlanFormState().editingId)
         assertEquals("", RecordFormState().editingId)
     }
+
+    @Test
+    fun offlinePipelineBuilders_createCompleteLinkedPlanAndRecordAndAdvanceStages() {
+        val scheme = SchemeEntry(
+            id = "sch-offline-1",
+            className = "Grade 5 Alpha",
+            subject = "Mathematics",
+            week = "Week 3",
+            weekNum = 3,
+            lesson = "2",
+            strand = "Numbers",
+            subStrand = "Fractions",
+            outcomes = "Identify and represent fractions using models",
+            experiences = "• Fold paper strips into equal parts\n• Shade given fractions on fraction charts",
+            kiq = "How can we represent parts of a whole?",
+            resources = "Paper strips, fraction charts",
+            assessment = "Observation and oral questions",
+            term = "Term 3",
+            curriculumId = 502
+        )
+
+        // Stage 1: Before planning
+        val beforeItems = ElimuUtils.buildPipelineItems(
+            schemes = listOf(scheme),
+            plans = emptyList(),
+            records = emptyList()
+        )
+        assertEquals(1, beforeItems.size)
+        assertEquals(PipelineStage.NOT_PLANNED, beforeItems.first().stage)
+
+        // Stage 2: Create offline lesson plan from scheme
+        val plan = ElimuUtils.createOfflineLessonPlan(
+            scheme = scheme,
+            dateIso = "2026-10-14",
+            time = "9:00 AM - 9:35 AM",
+            competencies = "Critical thinking, Collaboration",
+            values = "Responsibility",
+            pcis = "Financial literacy",
+            planId = "lp-offline-1"
+        )
+        assertEquals("lp-offline-1", plan.id)
+        assertEquals("sch-offline-1", plan.schemeId)
+        assertEquals(3, plan.weekNum)
+        assertEquals(2, plan.lessonNum)
+        assertEquals("local", plan.syncStatus)
+        assertEquals("Draft", plan.documentStatus)
+        assertTrue(plan.introduction.contains("How can we represent parts of a whole?"))
+        assertTrue(plan.development.contains("Step 1 (10 min): Fold paper strips into equal parts"))
+        assertTrue(plan.development.contains("Step 2 (15 min): Shade given fractions on fraction charts"))
+        assertTrue(plan.conclusion.isNotBlank())
+        assertTrue(plan.previousKnowledge.contains("Numbers"))
+        assertTrue(plan.differentiation.isNotBlank())
+
+        val plannedItems = ElimuUtils.buildPipelineItems(
+            schemes = listOf(scheme),
+            plans = listOf(plan),
+            records = emptyList()
+        )
+        assertEquals(PipelineStage.PLANNED, plannedItems.first().stage)
+        assertEquals("lp-offline-1", plannedItems.first().lessonPlan?.id)
+
+        // Stage 3: Mark taught offline -> creates linked Record of Work
+        val planWithReflection = plan.copy(reflection = "Learners folded halves and quarters accurately.")
+        val record = ElimuUtils.createOfflineRecordOfWork(
+            scheme = scheme,
+            plan = planWithReflection,
+            dateIso = "2026-10-14",
+            classSize = 38,
+            absences = 2,
+            recordId = "rw-offline-1"
+        )
+        assertEquals("rw-offline-1", record.id)
+        assertEquals("sch-offline-1", record.schemeId)
+        assertEquals("lp-offline-1", record.lessonPlanId)
+        assertEquals("Fully covered", record.status)
+        assertEquals("38", record.classSize)
+        assertEquals("2", record.absences)
+        assertEquals("Learners folded halves and quarters accurately.", record.reflect)
+        assertEquals(plan.extendedActivities, record.homework)
+        assertEquals("local", record.syncStatus)
+
+        val taughtItems = ElimuUtils.buildPipelineItems(
+            schemes = listOf(scheme),
+            plans = listOf(planWithReflection),
+            records = listOf(record)
+        )
+        assertEquals(PipelineStage.TAUGHT, taughtItems.first().stage)
+        assertEquals("rw-offline-1", taughtItems.first().record?.id)
+
+        // Fallback draft when experiences are blank
+        val emptyScheme = scheme.copy(id = "sch-offline-2", experiences = "", kiq = "", assessment = "")
+        val fallbackPlan = ElimuUtils.createOfflineLessonPlan(emptyScheme, planId = "lp-offline-2")
+        assertTrue(fallbackPlan.development.contains("Fractions"))
+        assertTrue(fallbackPlan.introduction.contains("Fractions"))
+        assertEquals("Observation, oral questioning, and learner work", fallbackPlan.assessment)
+
+        // Record created with default remarks when plan reflection is empty
+        val fallbackRecord = ElimuUtils.createOfflineRecordOfWork(
+            scheme = emptyScheme,
+            plan = fallbackPlan,
+            classSize = 0,
+            absences = null,
+            recordId = "rw-offline-2"
+        )
+        assertEquals("Taught as planned. Outcomes achieved.", fallbackRecord.reflect)
+        assertEquals("", fallbackRecord.classSize)
+        assertEquals("", fallbackRecord.absences)
+    }
 }

@@ -207,7 +207,11 @@ fun SchemesScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Connect to your school's ElimuTrack backend so curriculum designs are loaded and schemes are generated in the backend—ready for Lesson Plans and Records of Work.",
+                    text = if (saved.isNotEmpty()) {
+                        "Downloaded Schemes of Work are saved on this device for offline teaching. Reconnect only when generating new schemes or syncing updates."
+                    } else {
+                        "Connect to your school's ElimuTrack backend to generate or download Schemes of Work. Once loaded, Lesson Plans and Records of Work run offline."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = c.mute
                 )
@@ -540,7 +544,7 @@ fun SchemesScreen(
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
-                if (state.backendConnected && plannedCount < saved.size) {
+                if (plannedCount < saved.size) {
                     Spacer(Modifier.height(8.dp))
                     ElimuGhostButton(
                         text = "Auto-plan all missing (${saved.size - plannedCount})",
@@ -625,24 +629,22 @@ fun SchemesScreen(
                     ElimuDetailLine("Learning resources", entry.resources)
                     ElimuDetailLine("Assessment", entry.assessment)
                     ElimuDetailLine("Remarks", entry.remarks)
-                    if (state.backendConnected) {
-                        val rowBusy = state.pipelineBusySchemeId == entry.id
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            ElimuPrimaryButton(
-                                text = if (rowBusy) "Working…" else "Auto plan",
-                                onClick = { onAutoPlanScheme(entry) },
-                                enabled = !rowBusy,
-                                modifier = Modifier.weight(1f)
-                            )
-                            ElimuGhostButton(
-                                text = if (rowBusy) "Working…" else "Mark taught",
-                                onClick = { onMarkSchemeTaught(entry) },
-                                isActive = recMatch == null,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
+                    val rowBusy = state.pipelineBusySchemeId == entry.id
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        ElimuPrimaryButton(
+                            text = if (rowBusy) "Working…" else "Auto plan",
+                            onClick = { onAutoPlanScheme(entry) },
+                            enabled = !rowBusy,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ElimuGhostButton(
+                            text = if (rowBusy) "Working…" else "Mark taught",
+                            onClick = { onMarkSchemeTaught(entry) },
+                            isActive = recMatch == null,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
+                    Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         ElimuGhostButton(
                             text = if (needsFollowUp) "Carry over plan" else "Edit plan",
@@ -747,20 +749,18 @@ private fun BackendSchemeTable(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         val rowBusy = busySchemeId == entry.id
-                        if (backendConnected) {
-                            ElimuGhostButton(
-                                text = if (rowBusy) "Working…" else "Auto plan",
-                                onClick = { if (!rowBusy) onAutoPlanScheme(entry) },
-                                isActive = planMatch == null,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            ElimuGhostButton(
-                                text = if (rowBusy) "Working…" else "Mark taught",
-                                onClick = { if (!rowBusy) onMarkSchemeTaught(entry) },
-                                isActive = recMatch == null,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
+                        ElimuGhostButton(
+                            text = if (rowBusy) "Working…" else "Auto plan",
+                            onClick = { if (!rowBusy) onAutoPlanScheme(entry) },
+                            isActive = planMatch == null,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        ElimuGhostButton(
+                            text = if (rowBusy) "Working…" else "Mark taught",
+                            onClick = { if (!rowBusy) onMarkSchemeTaught(entry) },
+                            isActive = recMatch == null,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                         ElimuGhostButton(
                             text = "Edit plan",
                             onClick = { onPlanFromScheme(entry) },

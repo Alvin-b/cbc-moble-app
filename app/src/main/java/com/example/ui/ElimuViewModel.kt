@@ -231,6 +231,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             persistCurrentState()
             refreshTeacherRecords()
             retryPendingSync()
+            syncPendingClassroomWork(quiet = true)
             refreshRemoteSchemes()
         } catch (error: Exception) {
             val rejected = error is BackendHttpException && error.statusCode in setOf(401, 403)
@@ -396,7 +397,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             sbaMarks = s.sbaMarks,
             observations = s.observations,
             evidence = s.evidence,
-            schemes = if (s.backendConnected) emptyList() else s.schemes,
+            schemes = s.schemes.filterNot { sc ->
+                (s.backendConnected || s.offlineMode) && (sc.id.startsWith("local_") || sc.id.startsWith("seed_"))
+            },
             lessonPlans = s.lessonPlans,
             records = s.records,
             timetable = s.timetable,
@@ -473,6 +476,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 installSession(client, session, normalized)
                 refreshTeacherRecords()
                 retryPendingSync()
+                syncPendingClassroomWork(quiet = true)
                 refreshRemoteSchemes()
             } catch (error: Exception) {
                 sessionToken = null
@@ -1263,128 +1267,181 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun autoPlanScheme(scheme: SchemeEntry, onFallbackToEditor: (() -> Unit)? = null) {
-        val client = backend
-        if (client == null || !_uiState.value.backendConnected || scheme.id.startsWith("local_") || scheme.id.startsWith("seed_")) {
-            preparePlanFromScheme(scheme)
-            onFallbackToEditor?.invoke()
-            showToast("Prepared lesson plan offline from scheme")
+    fun autoPlanScheme(scheme: SchemeEntry, @Suppress("UNUSED_PARAMETER") onFallbackToEditor: (() -> Unit)? = null) {
+        val current = _uiState.value
+        val alreadyExists = current.lessonPlans.any { p ->
+            p.className == scheme.className &&
+                p.subject == scheme.subject &&
+                ((p.schemeId.isNotBlank() && p.schemeId == scheme.id) ||
+                    (p.weekNum > 0 && p.weekNum == scheme.weekNum && p.lessonNum.toString() == scheme.lesson.trim()))
+        }
+        if (alreadyExists) {
+            showToast("Lesson plan already exists for ${scheme.subStrand.ifBlank { scheme.strand }}")
             return
         }
-        viewModelScope.launch {
-            _uiState.update { it.copy(pipelineBusySchemeId = scheme.id, schemeError = "") }
-            runCatching { client.autoPlanLesson(scheme.id) }
-                .onSuccess { result ->
-                    _uiState.update { it.copy(pipelineBusySchemeId = null) }
-                    if (result.unsupported) {
-                        preparePlanFromScheme(scheme)
-                        onFallbackToEditor?.invoke()
-                        showToast("Backend auto-plan is not published yet; opened lesson plan editor")
-                    } else {
-                        showToast(
-                            when {
-                                result.duplicate -> "Lesson plan already exists for ${scheme.subStrand}"
-                                result.message.isNotBlank() -> result.message
-                                else -> "Lesson plan generated on backend for ${scheme.subStrand}"
+        val curr = matchingCurriculumForScheme(scheme)
+        val autoTime = timetableTimeForSubject(scheme.className, scheme.subject)
+        val entry = ElimuUtils.createOfflineLessonPlan(
+            scheme = scheme,
+            time = autoTime,
+            competencies = curr?.competencies.orEmpty(),
+            values = curr?.values.orEmpty(),
+            pcis = curr?.pcis.orEmpty(),
+            defaultTerm = current.activeTerm
+        )
+        _uiState.update { it.copy(lessonPlans = listOf(entry) + it.lessonPlans) }
+        persistCurrentState()
+
+        val client = backend
+        if (client != null && current.backendConnected) {
+            showToast("Lesson plan created; syncing to backend\u2026")
+            viewModelScope.launch {
+                runCatching { client.syncLessonPlans(listOf(entry)) }
+                    .onSuccess { res ->
+                        if (!res.unsupported && entry.id in res.syncedIds) {
+                            _uiState.update { cur ->
+                                cur.copy(lessonPlans = cur.lessonPlans.map { if (it.id == entry.id) it.copy(syncStatus = "synced") else it })
                             }
-                        )
-                        fetchSchemesForSubject(scheme.subject)
+                            persistCurrentState()
+                            fetchSchemesForSubject(scheme.subject)
+                            showToast("Lesson plan created & synced")
+                        } else {
+                            showToast("Lesson plan created on device (queued for sync)")
+                        }
                     }
-                }
-                .onFailure { failure ->
-                    _uiState.update {
-                        it.copy(pipelineBusySchemeId = null, schemeError = failure.message ?: "Could not auto-plan on backend")
+                    .onFailure {
+                        showToast("Lesson plan created offline (will sync when online)")
                     }
-                }
+            }
+        } else {
+            showToast("Lesson plan created on device (will sync when online)")
         }
     }
 
     fun autoPlanAllMissing(schemes: List<SchemeEntry>, existingPlans: List<LessonPlanEntry>) {
-        val client = backend
-        if (client == null || !_uiState.value.backendConnected) {
-            showToast("Connect to the backend first to auto-plan lessons")
-            return
-        }
+        val current = _uiState.value
         val missing = schemes.filter { entry ->
-            !entry.id.startsWith("local_") &&
-                !entry.id.startsWith("seed_") &&
-                existingPlans.none { p -> p.schemeId == entry.id || (p.weekNum == entry.weekNum && p.lessonNum.toString() == entry.lesson) }
+            existingPlans.none { p ->
+                (p.schemeId.isNotBlank() && p.schemeId == entry.id) ||
+                    (p.className == entry.className &&
+                        p.subject == entry.subject &&
+                        p.weekNum > 0 &&
+                        p.weekNum == entry.weekNum &&
+                        p.lessonNum.toString() == entry.lesson.trim())
+            }
         }
         if (missing.isEmpty()) {
             showToast("All lessons in this scheme already have lesson plans")
             return
         }
-        viewModelScope.launch {
-            _uiState.update { it.copy(schemeLoading = true, schemeError = "") }
-            var created = 0
-            var skipped = 0
-            var unsupported = false
-            var lastError = ""
-            for (entry in missing) {
-                val res = runCatching { client.autoPlanLesson(entry.id) }
-                res.onSuccess { action ->
-                    if (action.unsupported) unsupported = true
-                    else if (action.duplicate || !action.created) skipped++
-                    else created++
-                }.onFailure { err ->
-                    lastError = err.message.orEmpty()
-                }
-                if (unsupported) break
+        val generated = missing.map { entry ->
+            val curr = matchingCurriculumForScheme(entry)
+            val autoTime = timetableTimeForSubject(entry.className, entry.subject)
+            ElimuUtils.createOfflineLessonPlan(
+                scheme = entry,
+                time = autoTime,
+                competencies = curr?.competencies.orEmpty(),
+                values = curr?.values.orEmpty(),
+                pcis = curr?.pcis.orEmpty(),
+                defaultTerm = current.activeTerm
+            )
+        }
+        _uiState.update { cur ->
+            cur.copy(lessonPlans = generated.reversed() + cur.lessonPlans)
+        }
+        persistCurrentState()
+
+        val client = backend
+        if (client != null && current.backendConnected) {
+            viewModelScope.launch {
+                runCatching { client.syncLessonPlans(generated) }
+                    .onSuccess { res ->
+                        if (!res.unsupported && res.syncedIds.isNotEmpty()) {
+                            _uiState.update { cur ->
+                                cur.copy(lessonPlans = cur.lessonPlans.map { if (it.id in res.syncedIds) it.copy(syncStatus = "synced") else it })
+                            }
+                            persistCurrentState()
+                            fetchSchemesForSubject(missing.first().subject)
+                            showToast("${res.syncedCount} lesson plan(s) created & synced")
+                        } else {
+                            showToast("${generated.size} lesson plan(s) created on device")
+                        }
+                    }
+                    .onFailure {
+                        showToast("${generated.size} lesson plan(s) created offline (queued for sync)")
+                    }
             }
-            _uiState.update { it.copy(schemeLoading = false) }
-            when {
-                unsupported -> showToast("Publish the backend pipeline update first to auto-plan all lessons")
-                lastError.isNotBlank() && created == 0 -> _uiState.update { it.copy(schemeError = lastError) }
-                else -> {
-                    val summary = buildList {
-                        if (created > 0) add("$created lesson plan${if (created == 1) "" else "s"} generated")
-                        if (skipped > 0) add("$skipped already planned")
-                    }.joinToString(" · ").ifBlank { "Lesson plans checked on backend" }
-                    showToast(summary)
-                    fetchSchemesForSubject(missing.first().subject)
-                }
-            }
+        } else {
+            showToast("${generated.size} lesson plan(s) created on device (will sync when online)")
         }
     }
 
-    fun markSchemeTaught(scheme: SchemeEntry, onFallbackToEditor: (() -> Unit)? = null) {
-        val client = backend
-        if (client == null || !_uiState.value.backendConnected || scheme.id.startsWith("local_") || scheme.id.startsWith("seed_")) {
-            prepareRecordFromScheme(scheme)
-            onFallbackToEditor?.invoke()
-            showToast("Prepared record of work offline")
+    fun markSchemeTaught(scheme: SchemeEntry, @Suppress("UNUSED_PARAMETER") onFallbackToEditor: (() -> Unit)? = null) {
+        val current = _uiState.value
+        val matchingPlan = current.lessonPlans.lastOrNull { p ->
+            (p.schemeId.isNotBlank() && p.schemeId == scheme.id) ||
+                (p.className == scheme.className &&
+                    p.subject == scheme.subject &&
+                    p.weekNum > 0 &&
+                    p.weekNum == scheme.weekNum &&
+                    p.lessonNum.toString() == scheme.lesson.trim())
+        }
+        val alreadyLogged = current.records.any { r ->
+            (r.schemeId.isNotBlank() && r.schemeId == scheme.id) ||
+                (matchingPlan != null && r.lessonPlanId.isNotBlank() && r.lessonPlanId == matchingPlan.id) ||
+                (r.className == scheme.className &&
+                    r.subject == scheme.subject &&
+                    r.weekNum == scheme.weekNum &&
+                    r.lesson.trim() == scheme.lesson.trim())
+        }
+        if (alreadyLogged) {
+            showToast("Already logged in Record of Work")
             return
         }
-        viewModelScope.launch {
-            _uiState.update { it.copy(pipelineBusySchemeId = scheme.id, schemeError = "") }
-            runCatching {
-                client.markLessonTaught(
-                    schemeId = scheme.id,
-                    day = ElimuUtils.todayIso(),
-                    workCovered = if (scheme.subStrand.isNotBlank()) "Covered ${scheme.subStrand}." else "",
-                    remarks = "Taught as planned"
-                )
-            }.onSuccess { result ->
-                _uiState.update { it.copy(pipelineBusySchemeId = null) }
-                if (result.unsupported) {
-                    prepareRecordFromScheme(scheme)
-                    onFallbackToEditor?.invoke()
-                    showToast("Backend mark-taught is not published yet; opened record logger")
-                } else {
-                    showToast(
-                        when {
-                            result.duplicate -> "Already recorded in Record of Work"
-                            result.message.isNotBlank() -> result.message
-                            else -> "Marked taught in Record of Work"
+        val today = ElimuUtils.todayIso()
+        val counts = countsFor(today, scheme.className)
+        val classTotal = current.learnersForClass(scheme.className).size
+        val entry = ElimuUtils.createOfflineRecordOfWork(
+            scheme = scheme,
+            plan = matchingPlan,
+            dateIso = today,
+            classSize = classTotal,
+            absences = counts.absent.takeIf { counts.present + counts.absent > 0 }
+        )
+        val remarkText = "Fully covered on $today \u2014 ${entry.reflect}"
+        _uiState.update { cur ->
+            cur.copy(
+                records = cur.records + entry,
+                schemes = cur.schemes.map { sc -> if (sc.id == scheme.id) sc.copy(remarks = remarkText) else sc }
+            )
+        }
+        persistCurrentState()
+
+        val client = backend
+        if (client != null && current.backendConnected) {
+            val subjectId = CurriculumData.subjectsForClass(scheme.className).firstOrNull { it.name == scheme.subject }?.code
+            viewModelScope.launch {
+                val syncRes = runCatching { client.syncRecords(listOf(entry)) }
+                syncRes.onSuccess { res ->
+                    if (!res.unsupported && entry.id in res.syncedIds) {
+                        _uiState.update { cur ->
+                            cur.copy(records = cur.records.map { if (it.id == entry.id) it.copy(syncStatus = "synced") else it })
                         }
-                    )
-                    fetchSchemesForSubject(scheme.subject)
+                        persistCurrentState()
+                    }
                 }
-            }.onFailure { failure ->
-                _uiState.update {
-                    it.copy(pipelineBusySchemeId = null, schemeError = failure.message ?: "Could not mark lesson taught")
+                if (!subjectId.isNullOrBlank() && !scheme.id.startsWith("local_") && !scheme.id.startsWith("seed_")) {
+                    runCatching { client.saveScheme(scheme.className, subjectId, scheme.term, scheme.copy(remarks = remarkText)) }
+                }
+                if (syncRes.isSuccess && syncRes.getOrNull()?.unsupported == false) {
+                    fetchSchemesForSubject(scheme.subject)
+                    showToast("Marked taught & synced to Record of Work")
+                } else {
+                    showToast("Marked taught on device (queued for sync)")
                 }
             }
+        } else {
+            showToast("Marked taught on device (will sync when online)")
         }
     }
 
@@ -1764,43 +1821,77 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         showToast("Lesson plan status updated")
     }
 
-    fun markLessonPlanTaught(plan: LessonPlanEntry, onFallbackToEditor: (() -> Unit)? = null) {
-        val client = backend
-        val canUseBackend = client != null && _uiState.value.backendConnected &&
-            plan.schemeId.isNotBlank() && !plan.schemeId.startsWith("local_") && !plan.schemeId.startsWith("seed_")
-        if (!canUseBackend) {
-            prepareRecordFromPlan(plan)
-            onFallbackToEditor?.invoke()
+    fun markLessonPlanTaught(plan: LessonPlanEntry, @Suppress("UNUSED_PARAMETER") onFallbackToEditor: (() -> Unit)? = null) {
+        val current = _uiState.value
+        val linkedScheme = current.schemes.firstOrNull { sc ->
+            (plan.schemeId.isNotBlank() && sc.id == plan.schemeId) ||
+                (sc.className == plan.className &&
+                    sc.subject == plan.subject &&
+                    plan.weekNum > 0 &&
+                    sc.weekNum == plan.weekNum &&
+                    sc.lesson.trim() == plan.lessonNum.toString())
+        }
+        val alreadyLogged = current.records.any { r ->
+            (r.lessonPlanId.isNotBlank() && r.lessonPlanId == plan.id) ||
+                (plan.schemeId.isNotBlank() && r.schemeId == plan.schemeId) ||
+                (r.className == plan.className &&
+                    r.subject == plan.subject &&
+                    plan.weekNum > 0 &&
+                    r.weekNum == plan.weekNum &&
+                    r.lesson.trim() == plan.lessonNum.toString())
+        }
+        if (alreadyLogged) {
+            showToast("Already logged in Record of Work")
             return
         }
-        viewModelScope.launch {
-            _uiState.update { it.copy(pipelineBusySchemeId = plan.schemeId) }
-            runCatching {
-                client!!.markLessonTaught(
-                    schemeId = plan.schemeId,
-                    day = ElimuUtils.todayIso(),
-                    workCovered = if (plan.subStrand.isNotBlank()) "Covered ${plan.subStrand}." else "",
-                    remarks = plan.reflection.ifBlank { "Taught as planned" }
-                )
-            }.onSuccess { res ->
-                _uiState.update { it.copy(pipelineBusySchemeId = null) }
-                if (res.unsupported) {
-                    prepareRecordFromPlan(plan)
-                    onFallbackToEditor?.invoke()
-                } else {
-                    showToast(
-                        when {
-                            res.duplicate -> "Already logged in Record of Work"
-                            res.message.isNotBlank() -> res.message
-                            else -> "Marked taught in Record of Work"
+        val today = ElimuUtils.todayIso()
+        val counts = countsFor(today, plan.className)
+        val classTotal = current.learnersForClass(plan.className).size
+        val entry = ElimuUtils.createOfflineRecordOfWork(
+            scheme = linkedScheme,
+            plan = plan,
+            dateIso = today,
+            classSize = classTotal,
+            absences = counts.absent.takeIf { counts.present + counts.absent > 0 }
+        )
+        val remarkText = "Fully covered on $today \u2014 ${entry.reflect}"
+        _uiState.update { cur ->
+            cur.copy(
+                records = cur.records + entry,
+                schemes = if (linkedScheme != null) {
+                    cur.schemes.map { sc -> if (sc.id == linkedScheme.id) sc.copy(remarks = remarkText) else sc }
+                } else cur.schemes
+            )
+        }
+        persistCurrentState()
+
+        val client = backend
+        if (client != null && current.backendConnected) {
+            val subjectId = CurriculumData.subjectsForClass(plan.className).firstOrNull { it.name == plan.subject }?.code
+            viewModelScope.launch {
+                val syncRes = runCatching { client.syncRecords(listOf(entry)) }
+                syncRes.onSuccess { res ->
+                    if (!res.unsupported && entry.id in res.syncedIds) {
+                        _uiState.update { cur ->
+                            cur.copy(records = cur.records.map { if (it.id == entry.id) it.copy(syncStatus = "synced") else it })
                         }
-                    )
-                    fetchSchemesForSubject(plan.subject)
+                        persistCurrentState()
+                    }
                 }
-            }.onFailure { err ->
-                _uiState.update { it.copy(pipelineBusySchemeId = null) }
-                showToast(err.message ?: "Could not mark lesson taught")
+                if (linkedScheme != null && !subjectId.isNullOrBlank() &&
+                    !linkedScheme.id.startsWith("local_") && !linkedScheme.id.startsWith("seed_")
+                ) {
+                    runCatching { client.saveScheme(linkedScheme.className, subjectId, linkedScheme.term, linkedScheme.copy(remarks = remarkText)) }
+                }
+                if (syncRes.isSuccess && syncRes.getOrNull()?.unsupported == false) {
+                    fetchSchemesForSubject(plan.subject)
+                    showToast("Marked taught & synced to Record of Work")
+                } else {
+                    showToast("Marked taught on device (queued for sync)")
+                }
             }
+        } else {
+            showToast("Marked taught on device (will sync when online)")
         }
     }
 
@@ -2341,10 +2432,10 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun syncPendingClassroomWork() {
+    fun syncPendingClassroomWork(quiet: Boolean = false) {
         val client = backend
         if (client == null || !_uiState.value.backendConnected) {
-            showToast("Sign in to the school server to synchronize classroom records")
+            if (!quiet) showToast("Sign in to the school server to synchronize classroom records")
             return
         }
         val s = _uiState.value
@@ -2355,11 +2446,13 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         val evidenceWithoutPhotos = evidenceToSync.filter { it.photoPath.isBlank() }
         val obsToSync = s.observations.filter { it.syncStatus != "synced" }
         if (plansToSync.isEmpty() && recordsToSync.isEmpty() && evidenceWithoutPhotos.isEmpty() && obsToSync.isEmpty()) {
-            if (evidenceWithLocalPhotos.isNotEmpty()) {
-                showToast("Evidence text is ready, but photo attachments remain on this device")
-                return
+            if (!quiet) {
+                if (evidenceWithLocalPhotos.isNotEmpty()) {
+                    showToast("Evidence text is ready, but photo attachments remain on this device")
+                } else {
+                    showToast("All classroom records are up to date")
+                }
             }
-            showToast("All classroom records are up to date")
             return
         }
         viewModelScope.launch {
@@ -2381,16 +2474,18 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 persistCurrentState()
                 val syncedTotal = pRes.syncedCount + rRes.syncedCount + eRes.syncedCount + oRes.syncedCount
                 val anyUnsupported = pRes.unsupported || rRes.unsupported || eRes.unsupported || oRes.unsupported
-                when {
-                    syncedTotal > 0 && evidenceWithLocalPhotos.isNotEmpty() -> showToast("Synced $syncedTotal items; evidence photos remain on this device")
-                    syncedTotal > 0 && !anyUnsupported -> showToast("Synchronized $syncedTotal classroom items to school server")
-                    syncedTotal > 0 -> showToast("Synced $syncedTotal items; some record types kept safely on device")
-                    evidenceWithLocalPhotos.isNotEmpty() -> showToast("Evidence photos remain on this device; no photo upload is available yet")
-                    else -> showToast("School server does not yet support offline plan/portfolio sync; kept safely on device")
+                if (!quiet || syncedTotal > 0) {
+                    when {
+                        syncedTotal > 0 && evidenceWithLocalPhotos.isNotEmpty() -> showToast("Synced $syncedTotal items; evidence photos remain on this device")
+                        syncedTotal > 0 && !anyUnsupported -> showToast("Synchronized $syncedTotal classroom items to school server")
+                        syncedTotal > 0 -> showToast("Synced $syncedTotal items; some record types kept safely on device")
+                        evidenceWithLocalPhotos.isNotEmpty() -> showToast("Evidence photos remain on this device; no photo upload is available yet")
+                        else -> showToast("School server does not yet support offline plan/portfolio sync; kept safely on device")
+                    }
                 }
             }.onFailure { err ->
                 _uiState.update { it.copy(isSyncingWork = false) }
-                showToast("Sync paused: ${err.message ?: "check your connection"}")
+                if (!quiet) showToast("Sync paused: ${err.message ?: "check your connection"}")
             }
         }
     }

@@ -4,6 +4,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 data class CurriculumItem(
     val id: Int,
@@ -331,6 +332,127 @@ object ElimuUtils {
                 stage = stage
             )
         }
+
+    fun buildLessonDevelopmentDraft(experiences: String, topicFallback: String): String {
+        val expLines = experiences
+            .lines()
+            .map { it.trim().removePrefix("•").removePrefix("-").trim() }
+            .filter { it.isNotBlank() && !it.startsWith("The learner is guided", ignoreCase = true) }
+        if (expLines.isEmpty()) {
+            val topic = topicFallback.ifBlank { "the lesson topic" }
+            return "Step 1 (10 min): Teacher introduces $topic and models key examples.\n" +
+                "Step 2 (15 min): Learners explore activities in pairs or small groups.\n" +
+                "Step 3 (10 min): Learners share findings and complete guided practice."
+        }
+        return expLines.take(3).mapIndexed { index, step ->
+            val duration = when (index) {
+                0 -> "10 min"
+                1 -> "15 min"
+                else -> "10 min"
+            }
+            "Step ${index + 1} ($duration): $step"
+        }.joinToString("\n")
+    }
+
+    fun createOfflineLessonPlan(
+        scheme: SchemeEntry,
+        dateIso: String = todayIso(),
+        time: String = "",
+        competencies: String = "",
+        values: String = "",
+        pcis: String = "",
+        defaultTerm: String = "Term 3",
+        planId: String = UUID.randomUUID().toString()
+    ): LessonPlanEntry {
+        val leadKiq = scheme.kiq.lines().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+        val topicLabel = scheme.subStrand.ifBlank { scheme.strand.ifBlank { scheme.subject } }
+        return LessonPlanEntry(
+            id = planId,
+            className = scheme.className,
+            subject = scheme.subject,
+            date = dateIso.ifBlank { todayIso() },
+            time = time,
+            boys = "",
+            girls = "",
+            strand = scheme.strand,
+            subStrand = scheme.subStrand,
+            outcomes = scheme.outcomes,
+            kiq = scheme.kiq,
+            competencies = competencies,
+            values = values,
+            pcis = pcis,
+            resources = scheme.resources,
+            organisation = "Whole class introduction, pairs and small groups, individual practice",
+            introduction = if (leadKiq.isNotBlank()) {
+                "Review previous lesson and pose key inquiry question: $leadKiq (5 min)."
+            } else {
+                "Review prior learning and introduce $topicLabel (5 min)."
+            },
+            development = buildLessonDevelopmentDraft(scheme.experiences, topicLabel),
+            conclusion = "Summarise key learning points and check understanding through quick oral questions (5 min).",
+            summary = "Key concepts on $topicLabel.",
+            extendedActivities = "Learners apply $topicLabel at home using locally available resources.",
+            assessment = scheme.assessment.ifBlank { "Observation, oral questioning, and learner work" },
+            reflection = "",
+            schemeId = scheme.id,
+            term = scheme.term.ifBlank { defaultTerm },
+            weekNum = scheme.weekNum.coerceAtLeast(1),
+            lessonNum = scheme.lesson.toIntOrNull() ?: 1,
+            syncStatus = "local",
+            previousKnowledge = "Prior experiences in ${scheme.strand.ifBlank { scheme.subject }}.",
+            differentiation = "Provide concrete aids and peer support for AE/BE learners; enrichment task for EE learners.",
+            documentStatus = "Draft"
+        )
+    }
+
+    fun createOfflineRecordOfWork(
+        scheme: SchemeEntry?,
+        plan: LessonPlanEntry?,
+        dateIso: String = todayIso(),
+        classSize: Int = 0,
+        absences: Int? = null,
+        remarks: String = "Taught as planned. Outcomes achieved.",
+        recordId: String = UUID.randomUUID().toString()
+    ): RecordOfWorkEntry {
+        val className = scheme?.className ?: plan?.className.orEmpty()
+        val subject = scheme?.subject ?: plan?.subject.orEmpty()
+        val strand = scheme?.strand ?: plan?.strand.orEmpty()
+        val subStrand = scheme?.subStrand ?: plan?.subStrand.orEmpty()
+        val weekNum = (scheme?.weekNum ?: plan?.weekNum ?: 1).coerceAtLeast(1)
+        val lesson = scheme?.lesson?.ifBlank { null }
+            ?: plan?.lessonNum?.takeIf { it > 0 }?.toString()
+            ?: "1"
+        val strandJoined = if (strand.isNotBlank() && subStrand.isNotBlank()) {
+            "$strand \u203A $subStrand"
+        } else {
+            subStrand.ifBlank { strand }
+        }
+        val topicLabel = subStrand.ifBlank { strand.ifBlank { subject } }
+        return RecordOfWorkEntry(
+            id = recordId,
+            className = className,
+            subject = subject,
+            week = "Week $weekNum",
+            weekNum = weekNum,
+            date = dateIso.ifBlank { todayIso() },
+            lesson = lesson,
+            status = "Fully covered",
+            strand = strandJoined,
+            work = "Covered $topicLabel.",
+            reflect = plan?.reflection?.takeIf { it.isNotBlank() } ?: remarks,
+            signed = "",
+            schemeId = scheme?.id ?: plan?.schemeId.orEmpty(),
+            lessonPlanId = plan?.id.orEmpty(),
+            topic = topicLabel,
+            subStrand = subStrand,
+            classSize = classSize.takeIf { it > 0 }?.toString().orEmpty(),
+            absences = absences?.toString().orEmpty(),
+            homework = plan?.extendedActivities?.takeIf { it.isNotBlank() }
+                ?: "Complete practice exercise from textbook or workbook.",
+            syncStatus = "local",
+            documentStatus = "Draft"
+        )
+    }
 
     fun initials(name: String): String {
         return name.trim()

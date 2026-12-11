@@ -514,8 +514,8 @@ fun LessonPlansScreen(
                                 onClick = { onRecordFromPlan(p) },
                                 modifier = Modifier.weight(1f)
                             )
-                            if (linkedRecord == null && state.backendConnected && p.schemeId.isNotBlank() && !p.schemeId.startsWith("local_") && !p.schemeId.startsWith("seed_")) {
-                                val busy = state.pipelineBusySchemeId == p.schemeId
+                            if (linkedRecord == null) {
+                                val busy = state.pipelineBusySchemeId == p.schemeId && p.schemeId.isNotBlank()
                                 ElimuGhostButton(
                                     text = if (busy) "Working\u2026" else "Mark taught",
                                     onClick = { if (!busy) onMarkPlanTaught(p) },

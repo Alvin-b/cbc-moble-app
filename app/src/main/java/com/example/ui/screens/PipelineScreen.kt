@@ -194,13 +194,18 @@ fun PipelineScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val pendingCount = state.pendingSyncCount()
                     ElimuGhostButton(
-                        text = if (state.schemeLoading) "Syncing\u2026" else "Sync pipeline",
+                        text = when {
+                            state.schemeLoading || state.isSyncingWork -> "Syncing\u2026"
+                            pendingCount > 0 -> "Sync ($pendingCount pending)"
+                            else -> "Sync pipeline"
+                        },
                         onClick = { onRefreshPipeline(subjectName) },
                         modifier = Modifier.weight(1f),
                         testTag = "pipeline_sync_button"
                     )
-                    if (state.backendConnected && needsPlanCount > 0) {
+                    if (needsPlanCount > 0) {
                         ElimuPrimaryButton(
                             text = "Auto-plan all ($needsPlanCount)",
                             onClick = { onAutoPlanAll(subjectSchemes, subjectPlans) },
@@ -562,15 +567,13 @@ private fun PipelineLessonCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (plan == null) {
-                if (backendConnected) {
-                    ElimuPrimaryButton(
-                        text = if (isBusy) "Working\u2026" else "Auto plan",
-                        onClick = { onAutoPlanScheme(scheme) },
-                        enabled = !isBusy,
-                        modifier = Modifier.weight(1f),
-                        testTag = "pipeline_item_auto_plan_${scheme.id}"
-                    )
-                }
+                ElimuPrimaryButton(
+                    text = if (isBusy) "Working\u2026" else "Auto plan",
+                    onClick = { onAutoPlanScheme(scheme) },
+                    enabled = !isBusy,
+                    modifier = Modifier.weight(1f),
+                    testTag = "pipeline_item_auto_plan_${scheme.id}"
+                )
                 ElimuGhostButton(
                     text = "Plan manually",
                     onClick = { onPlanFromScheme(scheme) },
@@ -585,15 +588,13 @@ private fun PipelineLessonCard(
             }
 
             if (record == null) {
-                if (backendConnected) {
-                    ElimuGhostButton(
-                        text = if (isBusy) "Working\u2026" else "Mark taught",
-                        onClick = { onMarkSchemeTaught(scheme) },
-                        isActive = plan != null,
-                        modifier = Modifier.weight(1f),
-                        testTag = "pipeline_item_mark_taught_${scheme.id}"
-                    )
-                }
+                ElimuGhostButton(
+                    text = if (isBusy) "Working\u2026" else "Mark taught",
+                    onClick = { onMarkSchemeTaught(scheme) },
+                    isActive = plan != null,
+                    modifier = Modifier.weight(1f),
+                    testTag = "pipeline_item_mark_taught_${scheme.id}"
+                )
                 ElimuGhostButton(
                     text = "Log record",
                     onClick = {

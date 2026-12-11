@@ -182,7 +182,10 @@ fun ElimuApp(
                 Column(modifier = Modifier.fillMaxSize()) {
                     SyncStatusBanner(
                         state = state,
-                        onRetrySync = viewModel::retryPendingSync
+                        onSyncAll = {
+                            viewModel.retryPendingSync()
+                            viewModel.syncPendingClassroomWork()
+                        }
                     )
                     BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         val useRail = maxWidth >= 700.dp
@@ -270,13 +273,15 @@ fun ElimuApp(
 @Composable
 private fun SyncStatusBanner(
     state: ElimuUiState,
-    onRetrySync: () -> Unit
+    onSyncAll: () -> Unit
 ) {
     val c = ElimuTheme.colors
-    val pendingCount = state.syncOutbox.count { it.status != "sent" && it.status != "submitted" }
+    val pendingOutbox = state.syncOutbox.count { it.status != "sent" && it.status != "submitted" }
+    val pendingClassroom = state.pendingSyncCount()
+    val totalPending = pendingOutbox + pendingClassroom
     val submittedCount = state.syncOutbox.count { it.status == "sent" || it.status == "submitted" }
     val failedItem = state.syncOutbox.firstOrNull { it.status == "failed" }
-    val shouldShow = state.offlineMode || pendingCount > 0 || submittedCount > 0 || failedItem != null
+    val shouldShow = state.offlineMode || totalPending > 0 || submittedCount > 0 || failedItem != null
     if (!shouldShow) return
 
     Surface(
@@ -293,9 +298,9 @@ private fun SyncStatusBanner(
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
                 text = when {
-                    state.offlineMode -> "Offline — attendance, marks & observations are queued on this device for retry."
-                    pendingCount > 0 && submittedCount > 0 -> "$pendingCount queued write(s) pending; $submittedCount awaiting server confirmation."
-                    pendingCount > 0 -> "$pendingCount queued write(s) ready to sync."
+                    state.offlineMode -> "Offline mode — schemes, attendance, marks, lesson plans & records work on this device and will sync when online."
+                    totalPending > 0 && submittedCount > 0 -> "$totalPending offline item(s) waiting to sync; $submittedCount awaiting server confirmation."
+                    totalPending > 0 -> "$totalPending offline item(s) ready to sync to backend."
                     else -> "$submittedCount write(s) awaiting school-server confirmation."
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -310,12 +315,12 @@ private fun SyncStatusBanner(
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
-            if ((pendingCount > 0 || submittedCount > 0) && state.backendConnected) {
+            if ((totalPending > 0 || submittedCount > 0) && state.backendConnected) {
                 Button(
-                    onClick = onRetrySync,
+                    onClick = onSyncAll,
                     modifier = Modifier.padding(top = 6.dp)
                 ) {
-                    Text(if (pendingCount > 0) "Retry sync" else "Verify sync")
+                    Text(if (totalPending > 0) "Sync now" else "Verify sync")
                 }
             }
         }
@@ -636,7 +641,10 @@ private fun ElimuNavHost(
                 onBack = goBackToServices,
                 onSelectSubject = viewModel::selectSchemeSubject,
                 onTermChange = viewModel::setActiveTerm,
-                onRefreshPipeline = viewModel::fetchSchemesForSubject,
+                onRefreshPipeline = { subj ->
+                    viewModel.syncPendingClassroomWork(quiet = true)
+                    viewModel.fetchSchemesForSubject(subj)
+                },
                 onAutoPlanScheme = { scheme ->
                     viewModel.autoPlanScheme(scheme) {
                         navigateToRoute(navController, ElimuRoutes.PLANS)
