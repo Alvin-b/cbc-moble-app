@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -286,45 +287,7 @@ class ElimuBackendClient(
                 ?: response.optJSONArray("data")
                 ?: JSONArray()
             (0 until arr.length()).mapNotNull { i ->
-                val p = arr.optJSONObject(i) ?: return@mapNotNull null
-                val id = p.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
-                val weekNum = p.optInt("weekNum", p.optInt("week", 0)).coerceAtLeast(0)
-                val lessonNum = p.optInt("lessonNum", p.optInt("lesson", 0)).coerceAtLeast(0)
-                LessonPlanEntry(
-                    id = id,
-                    className = p.optString("stream").ifBlank { p.optString("className").ifBlank { stream } },
-                    subject = defaultSubjectName,
-                    date = p.optString("date").ifBlank { p.optString("lessonDate") },
-                    time = p.optString("time"),
-                    boys = p.optString("boys"),
-                    girls = p.optString("girls"),
-                    strand = p.optString("strand"),
-                    subStrand = p.optString("subStrand"),
-                    outcomes = p.optString("outcomes"),
-                    kiq = p.optString("kiq").ifBlank { p.optString("inquiry") },
-                    competencies = p.optString("competencies").ifBlank { p.optString("coreCompetencies") },
-                    values = p.optString("values"),
-                    pcis = p.optString("pcis"),
-                    resources = p.optString("resources"),
-                    organisation = p.optString("organisation"),
-                    introduction = p.optString("introduction"),
-                    development = p.optString("development").ifBlank { p.optString("steps").ifBlank { p.optString("lessonSteps") } },
-                    conclusion = p.optString("conclusion"),
-                    summary = p.optString("summary"),
-                    extendedActivities = p.optString("extendedActivities"),
-                    assessment = p.optString("assessment"),
-                    reflection = p.optString("reflection"),
-                    schemeId = p.optString("schemeId"),
-                    term = p.optString("term", ElimuUtils.currentTermLabel()).ifBlank { ElimuUtils.currentTermLabel() },
-                    weekNum = weekNum,
-                    lessonNum = lessonNum,
-                    syncStatus = "synced",
-                    previousKnowledge = p.optString("previousKnowledge"),
-                    differentiation = p.optString("differentiation"),
-                    documentStatus = p.optString("documentStatus").ifBlank {
-                        p.optString("status").ifBlank { "Confirmed" }
-                    }
-                )
+                arr.optJSONObject(i)?.let { p -> parseLessonPlanEntry(p, stream, defaultSubjectName) }
             }
         } catch (err: BackendHttpException) {
             if (err.statusCode in setOf(404, 405, 501)) emptyList() else throw err
@@ -586,23 +549,42 @@ class ElimuBackendClient(
 
     private suspend fun syncBatch(path: String, jsonItems: List<JSONObject>): SyncBatchOutcome = withContext(Dispatchers.IO) {
         if (jsonItems.isEmpty()) return@withContext SyncBatchOutcome(syncedCount = 0, unsupported = false)
-        try {
-            val response = request(path, "POST", JSONObject().put("items", JSONArray(jsonItems)).toString())
-            val requestedIds = jsonItems.mapNotNull { it.optString("id").takeIf(String::isNotBlank) }.toSet()
-            val acknowledged = response.optJSONArray("syncedIds")?.toStringList()?.toSet()
-                ?: if (response.optInt("saved", -1) == jsonItems.size) requestedIds else emptySet()
-            SyncBatchOutcome(
-                syncedCount = response.optInt("syncedCount", response.optInt("saved", acknowledged.size)),
-                unsupported = false,
-                syncedIds = acknowledged
-            )
-        } catch (err: BackendHttpException) {
-            if (err.statusCode in setOf(404, 405, 501)) {
-                SyncBatchOutcome(syncedCount = 0, unsupported = true)
-            } else {
-                throw err
+        val acknowledged = linkedSetOf<String>()
+        for (chunk in syncItemChunks(jsonItems)) {
+            val requestedIds = chunk.mapNotNull { it.optString("id").takeIf(String::isNotBlank) }.toSet()
+            try {
+                val response = request(path, "POST", JSONObject().put("items", JSONArray(chunk)).toString())
+                val serverIds = response.optJSONArray("syncedIds")?.toStringList()?.toSet()
+                val chunkAcknowledged = serverIds?.intersect(requestedIds)
+                    ?: if (response.optInt("saved", -1) == chunk.size) requestedIds else emptySet()
+                acknowledged.addAll(chunkAcknowledged)
+            } catch (err: BackendHttpException) {
+                if (err.statusCode in setOf(404, 405, 501)) {
+                    return@withContext SyncBatchOutcome(
+                        syncedCount = acknowledged.size,
+                        unsupported = true,
+                        syncedIds = acknowledged,
+                        error = err.message.orEmpty()
+                    )
+                }
+                return@withContext SyncBatchOutcome(
+                    syncedCount = acknowledged.size,
+                    unsupported = false,
+                    syncedIds = acknowledged,
+                    error = err.message ?: "Sync request failed"
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
+                return@withContext SyncBatchOutcome(
+                    syncedCount = acknowledged.size,
+                    unsupported = false,
+                    syncedIds = acknowledged,
+                    error = err.message ?: "Sync request failed"
+                )
             }
         }
+        SyncBatchOutcome(syncedCount = acknowledged.size, unsupported = false, syncedIds = acknowledged)
     }
 
     suspend fun logout() = withContext(Dispatchers.IO) {
@@ -823,7 +805,8 @@ data class SchemeSaveResult(
 data class SyncBatchOutcome(
     val syncedCount: Int,
     val unsupported: Boolean,
-    val syncedIds: Set<String> = emptySet()
+    val syncedIds: Set<String> = emptySet(),
+    val error: String = ""
 )
 
 data class SchemeDesignSelection(
@@ -874,3 +857,62 @@ internal fun isSameTeacherAccount(
 ): Boolean = previousStaffId?.isNotBlank() == true &&
     previousStaffId == newStaffId &&
     previousBackendUrl.trimEnd('/') == newBackendUrl.trimEnd('/')
+
+internal fun syncItemChunks(items: List<JSONObject>): List<List<JSONObject>> = items.chunked(200)
+
+internal fun parseLessonPlanEntry(
+    plan: JSONObject,
+    requestedStream: String,
+    subjectName: String
+): LessonPlanEntry? {
+    val content = plan.optJSONObject("content")
+        ?: plan.optString("content").takeIf { it.isNotBlank() && it != "null" }
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        ?: JSONObject()
+    fun field(vararg names: String): String {
+        for (name in names) {
+            val direct = plan.optString(name, "").takeIf { it.isNotBlank() && it != "null" }
+            if (direct != null) return direct
+            val nested = content.optString(name, "").takeIf { it.isNotBlank() && it != "null" }
+            if (nested != null) return nested
+        }
+        return ""
+    }
+    val rawId = field("id")
+    if (rawId.isBlank()) return null
+    val week = plan.optInt("weekNum", plan.optInt("week", 0)).coerceAtLeast(0)
+    val lesson = plan.optInt("lessonNum", plan.optInt("lesson", 0)).coerceAtLeast(0)
+    return LessonPlanEntry(
+        id = rawId.removePrefix("lp_sync_"),
+        className = field("stream", "className").ifBlank { requestedStream },
+        subject = subjectName,
+        date = field("lessonDate", "date"),
+        time = field("time", "metaTime"),
+        boys = field("boys", "metaBoys"),
+        girls = field("girls", "metaGirls"),
+        strand = field("strand"),
+        subStrand = field("subStrand", "topic"),
+        outcomes = field("outcomes", "sec1"),
+        kiq = field("kiq", "inquiry", "sec2"),
+        competencies = field("competencies", "coreCompetencies", "sec3"),
+        values = field("values", "sec4"),
+        pcis = field("pcis", "sec5"),
+        resources = field("resources", "sec6"),
+        organisation = field("organisation", "organization", "sec13"),
+        introduction = field("introduction", "sec7"),
+        development = field("development", "steps", "lessonSteps", "sec8"),
+        conclusion = field("conclusion", "sec9"),
+        summary = field("summary", "sec11"),
+        extendedActivities = field("extendedActivities", "sec10"),
+        assessment = field("assessment", "sec14"),
+        reflection = field("reflection", "sec12"),
+        schemeId = field("schemeId"),
+        term = field("term").ifBlank { ElimuUtils.currentTermLabel() },
+        weekNum = week,
+        lessonNum = lesson,
+        syncStatus = "synced",
+        previousKnowledge = field("previousKnowledge"),
+        differentiation = field("differentiation"),
+        documentStatus = field("documentStatus", "status").ifBlank { "Confirmed" }
+    )
+}

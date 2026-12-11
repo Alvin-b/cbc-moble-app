@@ -28,6 +28,7 @@ import com.example.data.ObservationItem
 import com.example.data.PersistedAppState
 import com.example.data.PipelineStatus
 import com.example.data.SyncOutboxItem
+import com.example.data.isSameTeacherAccount
 import com.example.data.PlanFormState
 import com.example.data.RecordFormState
 import com.example.data.RecordOfWorkEntry
@@ -36,6 +37,7 @@ import com.example.data.SchemeFormState
 import com.example.data.TimetableEntry
 import com.example.ui.theme.ThemeMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2437,25 +2439,35 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isSyncingWork = true) }
-            runCatching {
-                val pRes = client.syncLessonPlans(plansToSync)
-                val rRes = client.syncRecords(recordsToSync)
-                val eRes = client.syncEvidence(evidenceToSync)
-                val oRes = client.syncObservations(obsToSync)
+            try {
+                val results = syncCategoriesIndependently(listOf(
+                    { client.syncLessonPlans(plansToSync) },
+                    { client.syncRecords(recordsToSync) },
+                    { client.syncEvidence(evidenceToSync) },
+                    { client.syncObservations(obsToSync) }
+                ))
+                val (pRes, rRes, eRes, oRes) = results
                 _uiState.update { cur ->
                     cur.copy(
-                        isSyncingWork = false,
-                        lessonPlans = if (!pRes.unsupported) cur.lessonPlans.map { if (it.id in pRes.syncedIds) it.copy(syncStatus = "synced") else it } else cur.lessonPlans,
-                        records = if (!rRes.unsupported) cur.records.map { if (it.id in rRes.syncedIds) it.copy(syncStatus = "synced") else it } else cur.records,
-                        evidence = if (!eRes.unsupported) cur.evidence.map { if (it.id in eRes.syncedIds) it.copy(syncStatus = "synced") else it } else cur.evidence,
-                        observations = if (!oRes.unsupported) cur.observations.map { if (it.id in oRes.syncedIds) it.copy(syncStatus = "synced") else it } else cur.observations
+                        lessonPlans = cur.lessonPlans.map { if (it.id in pRes.syncedIds) it.copy(syncStatus = "synced") else it },
+                        records = cur.records.map { if (it.id in rRes.syncedIds) it.copy(syncStatus = "synced") else it },
+                        evidence = cur.evidence.map { if (it.id in eRes.syncedIds) it.copy(syncStatus = "synced") else it },
+                        observations = cur.observations.map { if (it.id in oRes.syncedIds) it.copy(syncStatus = "synced") else it }
                     )
                 }
                 persistCurrentState()
                 val syncedTotal = pRes.syncedCount + rRes.syncedCount + eRes.syncedCount + oRes.syncedCount
                 val anyUnsupported = pRes.unsupported || rRes.unsupported || eRes.unsupported || oRes.unsupported
-                if (!quiet || syncedTotal > 0) {
+                val failedCategories = listOf(
+                    "lesson plans" to pRes,
+                    "records of work" to rRes,
+                    "evidence" to eRes,
+                    "observations" to oRes
+                ).filter { it.second.error.isNotBlank() }.map { it.first }
+                if (!quiet || syncedTotal > 0 || failedCategories.isNotEmpty()) {
                     when {
+                        failedCategories.isNotEmpty() && syncedTotal > 0 -> showToast("Synced $syncedTotal items; ${failedCategories.joinToString()} remain queued for retry")
+                        failedCategories.isNotEmpty() -> showToast("Sync incomplete; ${failedCategories.joinToString()} remain queued for retry")
                         syncedTotal > 0 && evidenceWithLocalPhotos.isNotEmpty() -> showToast("Synced $syncedTotal items; evidence photos remain on this device")
                         syncedTotal > 0 && !anyUnsupported -> showToast("Synchronized $syncedTotal classroom items to school server")
                         syncedTotal > 0 -> showToast("Synced $syncedTotal items; some record types kept safely on device")
@@ -2463,9 +2475,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                         else -> showToast("School server does not yet support offline plan/portfolio sync; kept safely on device")
                     }
                 }
-            }.onFailure { err ->
-                _uiState.update { it.copy(isSyncingWork = false) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (err: Exception) {
                 if (!quiet) showToast("Sync paused: ${err.message ?: "check your connection"}")
+            } finally {
+                _uiState.update { it.copy(isSyncingWork = false) }
             }
         }
     }

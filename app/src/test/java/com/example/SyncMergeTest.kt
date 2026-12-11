@@ -3,6 +3,7 @@ package com.example
 import com.example.data.AttendanceStatus
 import com.example.data.LessonPlanEntry
 import com.example.data.RecordOfWorkEntry
+import com.example.data.SyncBatchOutcome
 import com.example.data.SyncOutboxItem
 import com.example.ui.mergeServerAttendance
 import com.example.ui.mergeServerLessonPlans
@@ -11,10 +12,30 @@ import com.example.ui.mergeServerRecords
 import com.example.ui.reconcileAttendanceOutbox
 import com.example.ui.reconcileMarksOutbox
 import com.example.ui.transitionOutboxSnapshot
+import com.example.ui.syncCategoriesIndependently
+import java.io.IOException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.test.runTest
 
 class SyncMergeTest {
+    @Test
+    fun failedCategoryDoesNotBlockSubsequentSyncCategories() = runTest {
+        var laterCategoryRan = false
+        val outcomes = syncCategoriesIndependently(listOf(
+            { throw IOException("temporary network failure") },
+            {
+                laterCategoryRan = true
+                SyncBatchOutcome(syncedCount = 1, unsupported = false, syncedIds = setOf("observation-1"))
+            }
+        ))
+
+        assertTrue(laterCategoryRan)
+        assertEquals("temporary network failure", outcomes.first().error)
+        assertEquals(setOf("observation-1"), outcomes.last().syncedIds)
+    }
+
     @Test
     fun staleInFlightCompletionDoesNotTransitionNewerSameKeyEdit() {
         val sending = SyncOutboxItem("marks", "class|learner|math", "learner", subjectId = "math", value = 40, status = "sending")

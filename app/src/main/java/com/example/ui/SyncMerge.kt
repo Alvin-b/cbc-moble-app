@@ -3,7 +3,9 @@ package com.example.ui
 import com.example.data.AttendanceStatus
 import com.example.data.LessonPlanEntry
 import com.example.data.RecordOfWorkEntry
+import com.example.data.SyncBatchOutcome
 import com.example.data.SyncOutboxItem
+import kotlinx.coroutines.CancellationException
 
 private val awaitingReadBackStatuses = setOf("sent", "submitted")
 
@@ -89,4 +91,22 @@ internal fun mergeServerRecords(
     val unsyncedIds = localUnsynced.mapTo(HashSet()) { it.id }
     val mergedRemote = server.filterNot { it.id in unsyncedIds }
     return otherScopes + localUnsynced + mergedRemote
+}
+
+/** Attempt every category, preserving cancellation while turning individual failures into outcomes. */
+internal suspend fun syncCategoriesIndependently(
+    actions: List<suspend () -> SyncBatchOutcome>,
+): List<SyncBatchOutcome> {
+    val outcomes = mutableListOf<SyncBatchOutcome>()
+    for (action in actions) {
+        val outcome = try {
+            action()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            SyncBatchOutcome(syncedCount = 0, unsupported = false, error = error.message ?: "Sync request failed")
+        }
+        outcomes += outcome
+    }
+    return outcomes
 }
