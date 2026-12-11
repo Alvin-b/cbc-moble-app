@@ -475,20 +475,12 @@ class ElimuBackendClient(
         decision: String,
         comment: String = ""
     ): PipelineActionResult = withContext(Dispatchers.IO) {
-        val payload = JSONObject()
-            .put("recordId", recordId)
-            .put("decision", decision)
-        if (comment.isNotBlank()) payload.put("comment", comment)
+        val payload = reviewRecordPayload(recordId, decision, comment)
         try {
             val response = request("/api/pipeline/review", "POST", payload.toString())
-            PipelineActionResult(
-                id = recordId,
-                created = response.optBoolean("updated", true),
-                unsupported = false,
-                message = response.optString("message")
-            )
+            reviewRecordResult(recordId, response)
         } catch (err: BackendHttpException) {
-            if (err.statusCode in setOf(404, 405, 501)) {
+            if (err.statusCode in setOf(405, 501)) {
                 PipelineActionResult(id = recordId, created = false, unsupported = true, message = err.message.orEmpty())
             } else {
                 throw err
@@ -856,3 +848,29 @@ data class PipelineActionResult(
     val unsupported: Boolean = false,
     val message: String = ""
 )
+
+internal fun reviewRecordPayload(recordId: String, decision: String, comment: String): JSONObject =
+    JSONObject()
+        .put("ids", JSONArray().put(recordId))
+        .put("status", decision)
+        .put("comment", comment)
+
+internal fun reviewRecordResult(recordId: String, response: JSONObject): PipelineActionResult {
+    val updated = response.optInt("updated", 0)
+    return PipelineActionResult(
+        id = recordId,
+        created = updated > 0,
+        message = response.optString("message").ifBlank {
+            if (updated > 0) "Review saved" else "No records were updated"
+        }
+    )
+}
+
+internal fun isSameTeacherAccount(
+    previousStaffId: String?,
+    previousBackendUrl: String,
+    newStaffId: String,
+    newBackendUrl: String
+): Boolean = previousStaffId?.isNotBlank() == true &&
+    previousStaffId == newStaffId &&
+    previousBackendUrl.trimEnd('/') == newBackendUrl.trimEnd('/')

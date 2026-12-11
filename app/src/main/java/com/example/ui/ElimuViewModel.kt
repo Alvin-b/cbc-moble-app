@@ -291,9 +291,15 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         sessionToken = session.token
         client.onUnauthorized = { expireSession(client) }
         backend = client
-        val fallbackName = _uiState.value.user.orEmpty()
-        val sameAccount = session.staffId.isNotBlank() && session.staffId == _uiState.value.accountId
-        val selectedClass = _uiState.value.selectedClass.takeIf { it in session.streams } ?: session.streams.first()
+        val previousState = _uiState.value
+        val fallbackName = previousState.user.orEmpty()
+        val sameAccount = isSameTeacherAccount(
+            previousState.accountId,
+            previousState.backendUrl,
+            session.staffId,
+            baseUrl
+        )
+        val selectedClass = previousState.selectedClass.takeIf { it in session.streams } ?: session.streams.first()
         _uiState.update {
             it.copy(
                 user = session.userName.ifBlank { fallbackName },
@@ -331,6 +337,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 isSigningIn = false
             )
         }
+        if (!sameAccount) viewModelScope.launch { clearEvidencePhotosDirectory() }
         persistCurrentState()
     }
 
@@ -344,31 +351,17 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (backend !== client) return@launch
             secureSessionStore.clear()
-            clearEvidencePhotosDirectory()
             sessionToken = null
             backend = null
             _uiState.update {
                 it.copy(
                     user = null,
                     schoolName = "",
-                    accountId = null,
                     backendConnected = false,
                     offlineMode = false,
                     serverStreams = emptyList(),
                     teacherServices = emptySet(),
-                    serverLearners = emptyList(),
-                    attendance = emptyMap(),
-                    marks = emptyMap(),
-                    sbaMarks = emptyMap(),
-                    syncOutbox = emptyList(),
-                    observations = emptyList(),
-                    evidence = emptyList(),
-                    schemes = emptyList(),
                     schemeDesigns = emptyList(),
-                    lessonPlans = emptyList(),
-                    records = emptyList(),
-                    timetable = emptyList(),
-                    reportComments = emptyMap(),
                     pipelineStatus = null,
                     pipelineBusySchemeId = null,
                     loginError = "Your school session expired. Sign in again."
@@ -493,26 +486,12 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 user = null,
-                accountId = null,
                 loginError = "",
                 backendConnected = false,
                 offlineMode = false,
                 serverStreams = emptyList(),
                 teacherServices = emptySet(),
-                serverLearners = emptyList(),
-                selectedClass = "Grade 7 Eta",
-                attendance = emptyMap(),
-                marks = emptyMap(),
-                sbaMarks = emptyMap(),
-                syncOutbox = emptyList(),
-                observations = emptyList(),
-                evidence = emptyList(),
                 schemeDesigns = emptyList(),
-                schemes = emptyList(),
-                lessonPlans = emptyList(),
-                records = emptyList(),
-                timetable = emptyList(),
-                reportComments = emptyMap(),
                 pipelineStatus = null,
                 pipelineBusySchemeId = null
             )
@@ -520,7 +499,6 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         persistCurrentState()
         viewModelScope.launch {
             runCatching { secureSessionStore.clear() }
-            clearEvidencePhotosDirectory()
             if (activeBackend != null) runCatching { activeBackend.logout() }
         }
     }
@@ -2208,6 +2186,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { res ->
                     if (res.unsupported) {
                         showToast("Backend HOD review endpoint is not published yet")
+                    } else if (!res.created) {
+                        showToast(res.message.ifBlank { "No records were updated" })
                     } else {
                         _uiState.update { cur ->
                             cur.copy(
