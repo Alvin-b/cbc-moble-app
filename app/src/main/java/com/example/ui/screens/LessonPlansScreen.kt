@@ -37,6 +37,7 @@ import com.example.data.PlanFormState
 import com.example.ui.ElimuUiState
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.ElimuAccordionCard
+import com.example.ui.components.ElimuCard
 import com.example.ui.components.ElimuDateField
 import com.example.ui.components.ElimuDetailLine
 import com.example.ui.components.ElimuDropdownField
@@ -54,6 +55,7 @@ fun LessonPlansScreen(
     onSelectClass: (String) -> Unit,
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
+    onOpenPipeline: () -> Unit,
     onOpenSchemes: () -> Unit,
     onRefreshSchemes: (String) -> Unit,
     onSelectSubject: (String) -> Unit,
@@ -61,6 +63,10 @@ fun LessonPlansScreen(
     onPickScheme: (String) -> Unit,
     onPickCurriculum: (String) -> Unit,
     onAddPlan: () -> Unit,
+    onEditPlan: (LessonPlanEntry) -> Unit,
+    onCancelEdit: () -> Unit,
+    onConfirmPlan: (String) -> Unit,
+    onMarkPlanTaught: (LessonPlanEntry) -> Unit,
     onRecordFromPlan: (LessonPlanEntry) -> Unit,
     onDeletePlan: (String) -> Unit
 ) {
@@ -130,6 +136,48 @@ fun LessonPlansScreen(
                 onBackClick = onBack,
                 classOptions = state.availableClasses()
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ElimuGhostButton(
+                    text = "Open teaching pipeline",
+                    onClick = onOpenPipeline,
+                    modifier = Modifier.weight(1f),
+                    testTag = "plans_open_pipeline_btn"
+                )
+                ElimuGhostButton(
+                    text = "Schemes of work",
+                    onClick = onOpenSchemes,
+                    modifier = Modifier.weight(1f),
+                    testTag = "plans_open_schemes_btn"
+                )
+            }
+
+            if (form.editingId.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ElimuCard(borderColor = c.teal.copy(alpha = 0.5f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Editing saved lesson plan",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = c.teal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ElimuGhostButton(
+                            text = "Cancel edit",
+                            onClick = onCancelEdit,
+                            testTag = "plan_cancel_edit_btn"
+                        )
+                    }
+                }
+            }
 
             ElimuDropdownField(
                 label = "Learning area",
@@ -266,6 +314,14 @@ fun LessonPlansScreen(
                 label = "Sub-strand"
             )
             ElimuTextField(
+                value = form.previousKnowledge,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(previousKnowledge = v) } },
+                label = "Previous knowledge / background",
+                placeholder = "What learners already know before this lesson",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
                 value = form.outcomes,
                 onValueChange = { v -> onUpdateForm { f -> f.copy(outcomes = v) } },
                 label = "Specific learning outcomes (by the end of the lesson the learner should be able to)",
@@ -362,6 +418,14 @@ fun LessonPlansScreen(
                 minLines = 2
             )
             ElimuTextField(
+                value = form.differentiation,
+                onValueChange = { v -> onUpdateForm { f -> f.copy(differentiation = v) } },
+                label = "Differentiation & learner accommodations",
+                placeholder = "How different abilities & SNE learners will be supported",
+                singleLine = false,
+                minLines = 2
+            )
+            ElimuTextField(
                 value = form.reflect,
                 onValueChange = { v -> onUpdateForm { f -> f.copy(reflect = v) } },
                 label = "Reflection (fill after the lesson)",
@@ -372,7 +436,7 @@ fun LessonPlansScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             ElimuPrimaryButton(
-                text = "Save lesson plan",
+                text = if (form.editingId.isNotBlank()) "Update lesson plan" else "Save lesson plan",
                 onClick = onAddPlan,
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "save_plan_button"
@@ -387,19 +451,43 @@ fun LessonPlansScreen(
                     color = c.mute
                 )
             } else {
+                val subjectRecords = state.records.filter { it.className == state.selectedClass && it.subject == subj }
                 savedPlans.forEach { p ->
                     val roll = if (p.boys.isNotBlank() || p.girls.isNotBlank()) {
                         " \u00B7 Roll: ${p.boys.toIntOrNull() ?: 0} boys, ${p.girls.toIntOrNull() ?: 0} girls"
                     } else ""
                     val timeBit = if (p.time.isNotBlank()) " \u00B7 ${p.time}" else ""
                     val syncBit = if (p.syncStatus == "synced") " \u00B7 Synced" else " \u00B7 Device-only"
+                    val linkedScheme = matchingSchemes.firstOrNull { s ->
+                        (p.schemeId.isNotBlank() && s.id == p.schemeId) ||
+                            (p.weekNum > 0 && s.weekNum == p.weekNum && s.lesson.trim() == p.lessonNum.toString())
+                    }
+                    val linkedRecord = subjectRecords.lastOrNull { r ->
+                        (r.lessonPlanId.isNotBlank() && r.lessonPlanId == p.id) ||
+                            (p.schemeId.isNotBlank() && r.schemeId == p.schemeId) ||
+                            (p.weekNum > 0 && r.weekNum == p.weekNum && r.lesson.trim() == p.lessonNum.toString())
+                    }
+                    val pipelineSummary = buildString {
+                        if (linkedScheme != null) {
+                            append("Scheme W${linkedScheme.weekNum}/L${linkedScheme.lesson.ifBlank { "1" }}")
+                        } else if (p.weekNum > 0) {
+                            append("Week ${p.weekNum} L${p.lessonNum.coerceAtLeast(1)}")
+                        } else {
+                            append("Standalone plan")
+                        }
+                        append(" \u00B7 Record: ")
+                        append(linkedRecord?.status ?: "Pending")
+                    }
 
                     ElimuAccordionCard(
                         title = "${p.subStrand.ifBlank { "Untitled lesson" }} \u00B7 ${p.subject}",
-                        subtitle = "${p.date}$timeBit$roll$syncBit",
+                        subtitle = "${p.date}$timeBit$roll \u00B7 ${p.documentStatus}$syncBit\n$pipelineSummary",
                         modifier = Modifier.padding(bottom = 8.dp)
                     ) {
+                        ElimuDetailLine("Pipeline status", pipelineSummary)
+                        ElimuDetailLine("Document status", p.documentStatus)
                         ElimuDetailLine("Strand", p.strand)
+                        ElimuDetailLine("Previous knowledge", p.previousKnowledge)
                         ElimuDetailLine("Specific learning outcomes", p.outcomes)
                         ElimuDetailLine("Key inquiry question", p.kiq)
                         ElimuDetailLine("Core competencies", p.competencies)
@@ -413,6 +501,7 @@ fun LessonPlansScreen(
                         ElimuDetailLine("Summary statement", p.summary)
                         ElimuDetailLine("Extended activities", p.extendedActivities)
                         ElimuDetailLine("Assessment", p.assessment)
+                        ElimuDetailLine("Differentiation & support", p.differentiation)
                         ElimuDetailLine("Reflection", p.reflection)
 
                         Spacer(modifier = Modifier.height(12.dp))
@@ -420,6 +509,31 @@ fun LessonPlansScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            ElimuPrimaryButton(
+                                text = if (linkedRecord == null) "Log record of work" else "Add another record",
+                                onClick = { onRecordFromPlan(p) },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (linkedRecord == null && state.backendConnected && p.schemeId.isNotBlank() && !p.schemeId.startsWith("local_") && !p.schemeId.startsWith("seed_")) {
+                                val busy = state.pipelineBusySchemeId == p.schemeId
+                                ElimuGhostButton(
+                                    text = if (busy) "Working\u2026" else "Mark taught",
+                                    onClick = { if (!busy) onMarkPlanTaught(p) },
+                                    isActive = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ElimuGhostButton(
+                                text = "Edit plan",
+                                onClick = { onEditPlan(p) },
+                                modifier = Modifier.weight(1f)
+                            )
                             ElimuGhostButton(
                                 text = "Print / PDF",
                                 onClick = {
@@ -432,18 +546,25 @@ fun LessonPlansScreen(
                                 },
                                 modifier = Modifier.weight(1f)
                             )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (p.documentStatus != "Endorsed") {
+                                ElimuGhostButton(
+                                    text = if (p.documentStatus == "Draft") "Confirm plan" else "Mark endorsed",
+                                    onClick = { onConfirmPlan(p.id) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             ElimuGhostButton(
-                                text = "Record lesson",
-                                onClick = { onRecordFromPlan(p) },
+                                text = "Remove",
+                                onClick = { onDeletePlan(p.id) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        ElimuGhostButton(
-                            text = "Remove",
-                            onClick = { onDeletePlan(p.id) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             }

@@ -224,6 +224,9 @@ class ElimuRepository(private val context: Context) {
                     put("weekNum", p.weekNum)
                     put("lessonNum", p.lessonNum)
                     put("syncStatus", p.syncStatus)
+                    put("previousKnowledge", p.previousKnowledge)
+                    put("differentiation", p.differentiation)
+                    put("documentStatus", p.documentStatus)
                 }
             )
         }
@@ -253,6 +256,11 @@ class ElimuRepository(private val context: Context) {
                     put("absences", r.absences)
                     put("homework", r.homework)
                     put("syncStatus", r.syncStatus)
+                    put("reason", r.reason)
+                    put("nextAction", r.nextAction)
+                    put("documentStatus", r.documentStatus)
+                    put("reviewStatus", r.reviewStatus)
+                    put("reviewComment", r.reviewComment)
                 }
             )
         }
@@ -466,7 +474,10 @@ class ElimuRepository(private val context: Context) {
                         term = p.optString("term", "Term 3"),
                         weekNum = p.optInt("weekNum"),
                         lessonNum = p.optInt("lessonNum"),
-                        syncStatus = p.optString("syncStatus", "local")
+                        syncStatus = p.optString("syncStatus", "local"),
+                        previousKnowledge = p.optString("previousKnowledge"),
+                        differentiation = p.optString("differentiation"),
+                        documentStatus = p.optString("documentStatus", "Draft").ifBlank { "Draft" }
                     )
                 )
             }
@@ -498,7 +509,12 @@ class ElimuRepository(private val context: Context) {
                         classSize = r.optString("classSize"),
                         absences = r.optString("absences"),
                         homework = r.optString("homework"),
-                        syncStatus = r.optString("syncStatus", "local")
+                        syncStatus = r.optString("syncStatus", "local"),
+                        reason = r.optString("reason"),
+                        nextAction = r.optString("nextAction"),
+                        documentStatus = r.optString("documentStatus", "Draft").ifBlank { "Draft" },
+                        reviewStatus = r.optString("reviewStatus"),
+                        reviewComment = r.optString("reviewComment")
                     )
                 )
             }

@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -75,6 +78,7 @@ import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.MarksScreen
 import com.example.ui.screens.MeScreen
 import com.example.ui.screens.ObservationsScreen
+import com.example.ui.screens.PipelineScreen
 import com.example.ui.screens.RecordsScreen
 import com.example.ui.screens.RegisterScreen
 import com.example.ui.screens.ReportsScreen
@@ -97,6 +101,7 @@ object ElimuRoutes {
     const val RECORDS = "records"
     const val REPORTS = "reports"
     const val SCHEMES = "schemes"
+    const val PIPELINE = "pipeline"
     const val TIMETABLE = "timetable"
     const val SUPPORT = "support"
 
@@ -168,93 +173,64 @@ fun ElimuApp(
                     ElimuRoutes.RECORDS,
                     ElimuRoutes.REPORTS,
                     ElimuRoutes.SCHEMES,
+                    ElimuRoutes.PIPELINE,
                     ElimuRoutes.TIMETABLE,
                     ElimuRoutes.SUPPORT -> ElimuRoutes.SERVICES
                     else -> currentRoute
                 }
 
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useRail = maxWidth >= 700.dp
+                Column(modifier = Modifier.fillMaxSize()) {
+                    SyncStatusBanner(
+                        state = state,
+                        onRetrySync = viewModel::retryPendingSync
+                    )
+                    BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        val useRail = maxWidth >= 700.dp
 
-                    if (useRail) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            ElimuNavigationRail(
-                                activeTab = activeTab,
-                                onSelectTab = { route -> navigateToRoute(navController, route) }
-                            )
-                            VerticalDivider(color = c.line, thickness = 1.dp)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                            ) {
-                                ElimuNavHost(
-                                    navController = navController,
-                                    state = state,
-                                    viewModel = viewModel
-                                )
-                            }
-                        }
-                    } else {
-                        Scaffold(
-                            modifier = Modifier.fillMaxSize(),
-                            containerColor = c.bg,
-                            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                            bottomBar = {
-                                ElimuBottomBar(
+                        if (useRail) {
+                            Row(modifier = Modifier.fillMaxSize()) {
+                                ElimuNavigationRail(
                                     activeTab = activeTab,
                                     onSelectTab = { route -> navigateToRoute(navController, route) }
                                 )
+                                VerticalDivider(color = c.line, thickness = 1.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                ) {
+                                    ElimuNavHost(
+                                        navController = navController,
+                                        state = state,
+                                        viewModel = viewModel
+                                    )
+                                }
                             }
-                        ) { innerPadding ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(innerPadding)
-                            ) {
-                                ElimuNavHost(
-                                    navController = navController,
-                                    state = state,
-                                    viewModel = viewModel
-                                )
+                        } else {
+                            Scaffold(
+                                modifier = Modifier.fillMaxSize(),
+                                containerColor = c.bg,
+                                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                                bottomBar = {
+                                    ElimuBottomBar(
+                                        activeTab = activeTab,
+                                        onSelectTab = { route -> navigateToRoute(navController, route) }
+                                    )
+                                }
+                            ) { innerPadding ->
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(innerPadding)
+                                ) {
+                                    ElimuNavHost(
+                                        navController = navController,
+                                        state = state,
+                                        viewModel = viewModel
+                                    )
+                                }
                             }
                         }
-                    }
-                }
-            }
-        }
-
-        if (state.user != null) {
-            val pendingCount = state.syncOutbox.count { it.status != "sent" && it.status != "submitted" }
-            val submittedCount = state.syncOutbox.count { it.status == "sent" || it.status == "submitted" }
-            val failedItem = state.syncOutbox.firstOrNull { it.status == "failed" }
-            Surface(
-                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(12.dp), color = c.bg, shadowElevation = 3.dp
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                    Text(
-                        text = when {
-                            state.offlineMode -> "Offline — attendance, marks and observations are queued on this device for retry. Plans, records, evidence/photos, timetable edits and report comments remain local."
-                            pendingCount > 0 && submittedCount > 0 -> "$pendingCount queued write(s) need sync/retry; $submittedCount await school-server read-back. Other teacher records remain local."
-                            pendingCount > 0 -> "$pendingCount queued write(s) need sync/retry. Other teacher records remain local."
-                            submittedCount > 0 -> "$submittedCount write(s) returned success but await server read-back; this is not confirmation of external assessment/reporting. Other teacher records remain local."
-                            state.backendConnected -> "Connected. Attendance, marks and observations use the school API. Plans, records, evidence/photos, timetable edits and report comments remain device-only."
-                            else -> "Device-only mode. Local modules are not server-synced."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                    )
-                    if (failedItem != null) {
-                        Text(
-                            text = "Last ${failedItem.kind} sync failed: ${failedItem.error.ifBlank { "Try again when connected." }.take(180)}",
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                    }
-                    if ((pendingCount > 0 || submittedCount > 0) && state.backendConnected) {
-                        Button(onClick = viewModel::retryPendingSync, modifier = Modifier.padding(top = 6.dp)) { Text(if (pendingCount > 0) "Retry / check writes" else "Check server read-back") }
                     }
                 }
             }
@@ -286,6 +262,61 @@ fun ElimuApp(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncStatusBanner(
+    state: ElimuUiState,
+    onRetrySync: () -> Unit
+) {
+    val c = ElimuTheme.colors
+    val pendingCount = state.syncOutbox.count { it.status != "sent" && it.status != "submitted" }
+    val submittedCount = state.syncOutbox.count { it.status == "sent" || it.status == "submitted" }
+    val failedItem = state.syncOutbox.firstOrNull { it.status == "failed" }
+    val shouldShow = state.offlineMode || pendingCount > 0 || submittedCount > 0 || failedItem != null
+    if (!shouldShow) return
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(c.surf2)
+            .statusBarsPadding()
+            .consumeWindowInsets(WindowInsets.statusBars)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = c.surf,
+        shadowElevation = 1.dp
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(
+                text = when {
+                    state.offlineMode -> "Offline — attendance, marks & observations are queued on this device for retry."
+                    pendingCount > 0 && submittedCount > 0 -> "$pendingCount queued write(s) pending; $submittedCount awaiting server confirmation."
+                    pendingCount > 0 -> "$pendingCount queued write(s) ready to sync."
+                    else -> "$submittedCount write(s) awaiting school-server confirmation."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = c.ink,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+            )
+            if (failedItem != null) {
+                Text(
+                    text = "Last ${failedItem.kind} sync failed: ${failedItem.error.ifBlank { "Try again when connected." }.take(140)}",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            if ((pendingCount > 0 || submittedCount > 0) && state.backendConnected) {
+                Button(
+                    onClick = onRetrySync,
+                    modifier = Modifier.padding(top = 6.dp)
+                ) {
+                    Text(if (pendingCount > 0) "Retry sync" else "Verify sync")
+                }
             }
         }
     }
@@ -573,6 +604,18 @@ private fun ElimuNavHost(
                 onTermChange = viewModel::setActiveTerm,
                 onConnectBackend = viewModel::login,
                 onGenerateSchemes = viewModel::generateSchemes,
+                onOpenPipeline = { navigateToRoute(navController, ElimuRoutes.PIPELINE) },
+                onAutoPlanScheme = { scheme ->
+                    viewModel.autoPlanScheme(scheme) {
+                        navigateToRoute(navController, ElimuRoutes.PLANS)
+                    }
+                },
+                onAutoPlanAll = viewModel::autoPlanAllMissing,
+                onMarkSchemeTaught = { scheme ->
+                    viewModel.markSchemeTaught(scheme) {
+                        navigateToRoute(navController, ElimuRoutes.RECORDS)
+                    }
+                },
                 onPlanFromScheme = { scheme ->
                     viewModel.preparePlanFromScheme(scheme)
                     navigateToRoute(navController, ElimuRoutes.PLANS)
@@ -585,12 +628,64 @@ private fun ElimuNavHost(
             )
         }
 
+        composable(ElimuRoutes.PIPELINE) {
+            PipelineScreen(
+                state = state,
+                onSelectClass = viewModel::selectClass,
+                onProfileClick = goProfile,
+                onBack = goBackToServices,
+                onSelectSubject = viewModel::selectSchemeSubject,
+                onTermChange = viewModel::setActiveTerm,
+                onRefreshPipeline = viewModel::fetchSchemesForSubject,
+                onAutoPlanScheme = { scheme ->
+                    viewModel.autoPlanScheme(scheme) {
+                        navigateToRoute(navController, ElimuRoutes.PLANS)
+                    }
+                },
+                onAutoPlanAll = viewModel::autoPlanAllMissing,
+                onMarkSchemeTaught = { scheme ->
+                    viewModel.markSchemeTaught(scheme) {
+                        navigateToRoute(navController, ElimuRoutes.RECORDS)
+                    }
+                },
+                onEditOrViewPlan = { plan ->
+                    viewModel.editLessonPlan(plan)
+                    navigateToRoute(navController, ElimuRoutes.PLANS)
+                },
+                onPlanFromScheme = { scheme ->
+                    viewModel.preparePlanFromScheme(scheme)
+                    navigateToRoute(navController, ElimuRoutes.PLANS)
+                },
+                onRecordFromPlan = { plan ->
+                    viewModel.prepareRecordFromPlan(plan)
+                    navigateToRoute(navController, ElimuRoutes.RECORDS)
+                },
+                onRecordFromScheme = { scheme ->
+                    viewModel.prepareRecordFromScheme(scheme)
+                    navigateToRoute(navController, ElimuRoutes.RECORDS)
+                },
+                onEditRecord = { record ->
+                    viewModel.editRecord(record)
+                    navigateToRoute(navController, ElimuRoutes.RECORDS)
+                },
+                onCarryOverToPlan = { record ->
+                    viewModel.preparePlanFromCarryOver(record)
+                    navigateToRoute(navController, ElimuRoutes.PLANS)
+                },
+                onReviewRecord = viewModel::reviewRecordOfWork,
+                onOpenSchemes = { navigateToRoute(navController, ElimuRoutes.SCHEMES) },
+                onOpenPlans = { navigateToRoute(navController, ElimuRoutes.PLANS) },
+                onOpenRecords = { navigateToRoute(navController, ElimuRoutes.RECORDS) }
+            )
+        }
+
         composable(ElimuRoutes.PLANS) {
             LessonPlansScreen(
                 state = state,
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
+                onOpenPipeline = { navigateToRoute(navController, ElimuRoutes.PIPELINE) },
                 onOpenSchemes = { navigateToRoute(navController, ElimuRoutes.SCHEMES) },
                 onRefreshSchemes = viewModel::fetchSchemesForSubject,
                 onSelectSubject = viewModel::selectPlanSubject,
@@ -598,6 +693,14 @@ private fun ElimuNavHost(
                 onPickScheme = viewModel::pickPlanFromSchemeId,
                 onPickCurriculum = viewModel::pickPlanCurriculum,
                 onAddPlan = viewModel::addLessonPlan,
+                onEditPlan = viewModel::editLessonPlan,
+                onCancelEdit = viewModel::cancelPlanEdit,
+                onConfirmPlan = viewModel::confirmLessonPlan,
+                onMarkPlanTaught = { plan ->
+                    viewModel.markLessonPlanTaught(plan) {
+                        navigateToRoute(navController, ElimuRoutes.RECORDS)
+                    }
+                },
                 onRecordFromPlan = { plan ->
                     viewModel.prepareRecordFromPlan(plan)
                     navigateToRoute(navController, ElimuRoutes.RECORDS)
@@ -612,6 +715,8 @@ private fun ElimuNavHost(
                 onSelectClass = viewModel::selectClass,
                 onProfileClick = goProfile,
                 onBack = goBackToServices,
+                onOpenPipeline = { navigateToRoute(navController, ElimuRoutes.PIPELINE) },
+                onOpenPlans = { navigateToRoute(navController, ElimuRoutes.PLANS) },
                 onOpenSchemes = { navigateToRoute(navController, ElimuRoutes.SCHEMES) },
                 onRefreshSchemes = viewModel::fetchSchemesForSubject,
                 onSelectSubject = viewModel::selectRecordSubject,
@@ -619,7 +724,16 @@ private fun ElimuNavHost(
                 onPickPlan = viewModel::pickRecordFromPlanId,
                 onPickScheme = viewModel::pickRecordFromSchemeId,
                 onAddRecord = viewModel::addRecord,
+                onEditRecord = viewModel::editRecord,
+                onCancelEdit = viewModel::cancelRecordEdit,
                 onSignRecord = viewModel::signRecord,
+                onReviewRecord = viewModel::reviewRecordOfWork,
+                onCarryOverToPlan = { record ->
+                    viewModel.preparePlanFromCarryOver(record)
+                    navigateToRoute(navController, ElimuRoutes.PLANS)
+                },
+                onOpenEvidence = { navigateToRoute(navController, ElimuRoutes.EVIDENCE) },
+                onOpenSupport = { navigateToRoute(navController, ElimuRoutes.SUPPORT) },
                 onDeleteRecord = viewModel::deleteRecord
             )
         }

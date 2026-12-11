@@ -26,6 +26,7 @@ import com.example.data.ElimuUtils
 import com.example.data.LessonPlanEntry
 import com.example.data.ObservationItem
 import com.example.data.PersistedAppState
+import com.example.data.PipelineStatus
 import com.example.data.SyncOutboxItem
 import com.example.data.PlanFormState
 import com.example.data.RecordFormState
@@ -34,6 +35,7 @@ import com.example.data.SchemeEntry
 import com.example.data.SchemeFormState
 import com.example.data.TimetableEntry
 import com.example.ui.theme.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +44,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.util.Calendar
 import java.util.UUID
@@ -110,11 +114,13 @@ data class ElimuUiState(
     val viewWeekIso: String = ElimuUtils.isoDate(ElimuUtils.mondayOf(Calendar.getInstance()).time),
     val schemeForm: SchemeFormState = SchemeFormState(),
     val planForm: PlanFormState = PlanFormState(date = ElimuUtils.todayIso()),
-    val recordForm: RecordFormState = RecordFormState(date = ElimuUtils.todayIso(), status = "Taught"),
+    val recordForm: RecordFormState = RecordFormState(date = ElimuUtils.todayIso(), status = "Fully covered"),
     val loginError: String = "",
     val toastMessage: String? = null,
     val schoolName: String = "",
-    val syncOutbox: List<SyncOutboxItem> = emptyList()
+    val syncOutbox: List<SyncOutboxItem> = emptyList(),
+    val pipelineStatus: PipelineStatus? = null,
+    val pipelineBusySchemeId: String? = null
 ) {
     fun availableClasses(): List<String> =
         if (backendConnected || offlineMode) serverStreams.ifEmpty { listOf(selectedClass) }
@@ -186,7 +192,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     recordForm = RecordFormState(
                         subj = defaultSubj,
                         date = ElimuUtils.todayIso(),
-                        status = "Taught"
+                        status = "Fully covered"
                     )
                 )
             }
@@ -304,7 +310,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 selectedSubjectCode = CurriculumData.resolveSubjectCodeForClass(selectedClass, it.selectedSubjectCode),
                 schemeForm = SchemeFormState(subj = defaultCurriculumSubject(selectedClass)),
                 planForm = PlanFormState(subj = defaultCurriculumSubject(selectedClass), date = ElimuUtils.todayIso()),
-                recordForm = RecordFormState(subj = defaultCurriculumSubject(selectedClass), date = ElimuUtils.todayIso(), status = "Taught"),
+                recordForm = RecordFormState(subj = defaultCurriculumSubject(selectedClass), date = ElimuUtils.todayIso(), status = "Fully covered"),
                 attendance = if (sameAccount) it.attendance else emptyMap(),
                 marks = if (sameAccount) it.marks else emptyMap(),
                 sbaMarks = if (sameAccount) it.sbaMarks else emptyMap(),
@@ -327,10 +333,17 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         persistCurrentState()
     }
 
+    private suspend fun clearEvidencePhotosDirectory() = withContext(Dispatchers.IO) {
+        runCatching {
+            File(getApplication<Application>().filesDir, "evidence_photos").deleteRecursively()
+        }
+    }
+
     private fun expireSession(client: ElimuBackendClient) {
         viewModelScope.launch {
             if (backend !== client) return@launch
             secureSessionStore.clear()
+            clearEvidencePhotosDirectory()
             sessionToken = null
             backend = null
             _uiState.update {
@@ -355,6 +368,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     records = emptyList(),
                     timetable = emptyList(),
                     reportComments = emptyMap(),
+                    pipelineStatus = null,
+                    pipelineBusySchemeId = null,
                     loginError = "Your school session expired. Sign in again."
                 )
             }
@@ -493,12 +508,15 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 lessonPlans = emptyList(),
                 records = emptyList(),
                 timetable = emptyList(),
-                reportComments = emptyMap()
+                reportComments = emptyMap(),
+                pipelineStatus = null,
+                pipelineBusySchemeId = null
             )
         }
         persistCurrentState()
         viewModelScope.launch {
             runCatching { secureSessionStore.clear() }
+            clearEvidencePhotosDirectory()
             if (activeBackend != null) runCatching { activeBackend.logout() }
         }
     }
@@ -525,8 +543,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 schemeForm = SchemeFormState(subj = defaultSubj),
                 schemeDesigns = emptyList(),
                 schemeError = "",
+                pipelineStatus = null,
                 planForm = PlanFormState(subj = defaultSubj, date = ElimuUtils.todayIso(), term = it.activeTerm),
-                recordForm = RecordFormState(subj = defaultSubj, date = ElimuUtils.todayIso(), status = "Taught")
+                recordForm = RecordFormState(subj = defaultSubj, date = ElimuUtils.todayIso(), status = "Fully covered")
             )
         }
         persistCurrentState()
@@ -986,7 +1005,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSchemeSubject(subj: String) {
         _uiState.update {
-            it.copy(schemeForm = SchemeFormState(subj = subj), schemeDesigns = emptyList(), schemeError = "")
+            it.copy(schemeForm = SchemeFormState(subj = subj), schemeDesigns = emptyList(), schemeError = "", pipelineStatus = null)
         }
         refreshRemoteSchemes()
     }
@@ -1166,9 +1185,24 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             val rowsResult = if ("schemes" in s.teacherServices) runCatching {
                 client.listSchemes(s.selectedClass, subject.code)
             } else Result.success(emptyList())
+            val plansResult = if ("schemes" in s.teacherServices || "lesson_plans" in s.teacherServices) runCatching {
+                client.listLessonPlans(s.selectedClass, subject.code, subject.name)
+            } else Result.success(emptyList())
+            val recordsResult = if ("schemes" in s.teacherServices || "records_of_work" in s.teacherServices) runCatching {
+                client.listRecordsOfWork(s.selectedClass, subject.code, subject.name)
+            } else Result.success(emptyList())
+            val statusResult = if ("schemes" in s.teacherServices) runCatching {
+                client.fetchPipelineStatus(s.selectedClass, subject.code, s.activeTerm)
+            } else Result.success(null)
             val failure = designsResult.exceptionOrNull() ?: rowsResult.exceptionOrNull()
             _uiState.update { current ->
                 val remoteRows = rowsResult.getOrDefault(emptyList()).map { it.copy(subject = subject.name) }
+                val updatedPlans = if (plansResult.isSuccess) {
+                    mergeServerLessonPlans(s.selectedClass, subject.name, plansResult.getOrDefault(emptyList()), current.lessonPlans)
+                } else current.lessonPlans
+                val updatedRecords = if (recordsResult.isSuccess) {
+                    mergeServerRecords(s.selectedClass, subject.name, recordsResult.getOrDefault(emptyList()), current.records)
+                } else current.records
                 current.copy(
                     schemes = if ("schemes" in s.teacherServices && rowsResult.isSuccess) {
                         current.schemes.filterNot { row ->
@@ -1177,30 +1211,180 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                         } + remoteRows
                     } else current.schemes,
                     schemeDesigns = designsResult.getOrDefault(emptyList()),
+                    lessonPlans = updatedPlans,
+                    records = updatedRecords,
+                    pipelineStatus = statusResult.getOrNull() ?: current.pipelineStatus,
                     schemeLoading = false,
                     schemeError = failure?.message.orEmpty(),
                     backendConnected = true
                 )
             }
+            persistCurrentState()
         }
     }
 
     fun fetchSchemesForSubject(subjectName: String) {
         val client = backend ?: return
         val s = _uiState.value
-        if ("schemes" !in s.teacherServices) return
+        if ("schemes" !in s.teacherServices && "lesson_plans" !in s.teacherServices && "records_of_work" !in s.teacherServices) return
         val subject = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == subjectName } ?: return
         viewModelScope.launch {
-            runCatching { client.listSchemes(s.selectedClass, subject.code) }
-                .onSuccess { remote ->
-                    _uiState.update { current ->
-                        val retained = current.schemes.filterNot {
-                            (it.className == s.selectedClass && it.subject == subject.name) ||
-                                it.id.startsWith("local_") || it.id.startsWith("seed_")
-                        }
-                        current.copy(schemes = retained + remote.map { item -> item.copy(subject = subject.name) })
+            val schemesRes = if ("schemes" in s.teacherServices) runCatching {
+                client.listSchemes(s.selectedClass, subject.code)
+            } else Result.success(emptyList())
+            val plansRes = runCatching { client.listLessonPlans(s.selectedClass, subject.code, subject.name) }
+            val recordsRes = runCatching { client.listRecordsOfWork(s.selectedClass, subject.code, subject.name) }
+            val statusRes = if ("schemes" in s.teacherServices) runCatching {
+                client.fetchPipelineStatus(s.selectedClass, subject.code, s.activeTerm)
+            } else Result.success(null)
+            _uiState.update { current ->
+                val updatedSchemes = if ("schemes" in s.teacherServices && schemesRes.isSuccess) {
+                    val remote = schemesRes.getOrDefault(emptyList())
+                    val retained = current.schemes.filterNot {
+                        (it.className == s.selectedClass && it.subject == subject.name) ||
+                            it.id.startsWith("local_") || it.id.startsWith("seed_")
+                    }
+                    retained + remote.map { item -> item.copy(subject = subject.name) }
+                } else current.schemes
+                val updatedPlans = if (plansRes.isSuccess) {
+                    mergeServerLessonPlans(s.selectedClass, subject.name, plansRes.getOrDefault(emptyList()), current.lessonPlans)
+                } else current.lessonPlans
+                val updatedRecords = if (recordsRes.isSuccess) {
+                    mergeServerRecords(s.selectedClass, subject.name, recordsRes.getOrDefault(emptyList()), current.records)
+                } else current.records
+                current.copy(
+                    schemes = updatedSchemes,
+                    lessonPlans = updatedPlans,
+                    records = updatedRecords,
+                    pipelineStatus = statusRes.getOrNull() ?: current.pipelineStatus
+                )
+            }
+            persistCurrentState()
+        }
+    }
+
+    fun autoPlanScheme(scheme: SchemeEntry, onFallbackToEditor: (() -> Unit)? = null) {
+        val client = backend
+        if (client == null || !_uiState.value.backendConnected || scheme.id.startsWith("local_") || scheme.id.startsWith("seed_")) {
+            preparePlanFromScheme(scheme)
+            onFallbackToEditor?.invoke()
+            showToast("Prepared lesson plan offline from scheme")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(pipelineBusySchemeId = scheme.id, schemeError = "") }
+            runCatching { client.autoPlanLesson(scheme.id) }
+                .onSuccess { result ->
+                    _uiState.update { it.copy(pipelineBusySchemeId = null) }
+                    if (result.unsupported) {
+                        preparePlanFromScheme(scheme)
+                        onFallbackToEditor?.invoke()
+                        showToast("Backend auto-plan is not published yet; opened lesson plan editor")
+                    } else {
+                        showToast(
+                            when {
+                                result.duplicate -> "Lesson plan already exists for ${scheme.subStrand}"
+                                result.message.isNotBlank() -> result.message
+                                else -> "Lesson plan generated on backend for ${scheme.subStrand}"
+                            }
+                        )
+                        fetchSchemesForSubject(scheme.subject)
                     }
                 }
+                .onFailure { failure ->
+                    _uiState.update {
+                        it.copy(pipelineBusySchemeId = null, schemeError = failure.message ?: "Could not auto-plan on backend")
+                    }
+                }
+        }
+    }
+
+    fun autoPlanAllMissing(schemes: List<SchemeEntry>, existingPlans: List<LessonPlanEntry>) {
+        val client = backend
+        if (client == null || !_uiState.value.backendConnected) {
+            showToast("Connect to the backend first to auto-plan lessons")
+            return
+        }
+        val missing = schemes.filter { entry ->
+            !entry.id.startsWith("local_") &&
+                !entry.id.startsWith("seed_") &&
+                existingPlans.none { p -> p.schemeId == entry.id || (p.weekNum == entry.weekNum && p.lessonNum.toString() == entry.lesson) }
+        }
+        if (missing.isEmpty()) {
+            showToast("All lessons in this scheme already have lesson plans")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(schemeLoading = true, schemeError = "") }
+            var created = 0
+            var skipped = 0
+            var unsupported = false
+            var lastError = ""
+            for (entry in missing) {
+                val res = runCatching { client.autoPlanLesson(entry.id) }
+                res.onSuccess { action ->
+                    if (action.unsupported) unsupported = true
+                    else if (action.duplicate || !action.created) skipped++
+                    else created++
+                }.onFailure { err ->
+                    lastError = err.message.orEmpty()
+                }
+                if (unsupported) break
+            }
+            _uiState.update { it.copy(schemeLoading = false) }
+            when {
+                unsupported -> showToast("Publish the backend pipeline update first to auto-plan all lessons")
+                lastError.isNotBlank() && created == 0 -> _uiState.update { it.copy(schemeError = lastError) }
+                else -> {
+                    val summary = buildList {
+                        if (created > 0) add("$created lesson plan${if (created == 1) "" else "s"} generated")
+                        if (skipped > 0) add("$skipped already planned")
+                    }.joinToString(" · ").ifBlank { "Lesson plans checked on backend" }
+                    showToast(summary)
+                    fetchSchemesForSubject(missing.first().subject)
+                }
+            }
+        }
+    }
+
+    fun markSchemeTaught(scheme: SchemeEntry, onFallbackToEditor: (() -> Unit)? = null) {
+        val client = backend
+        if (client == null || !_uiState.value.backendConnected || scheme.id.startsWith("local_") || scheme.id.startsWith("seed_")) {
+            prepareRecordFromScheme(scheme)
+            onFallbackToEditor?.invoke()
+            showToast("Prepared record of work offline")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(pipelineBusySchemeId = scheme.id, schemeError = "") }
+            runCatching {
+                client.markLessonTaught(
+                    schemeId = scheme.id,
+                    day = ElimuUtils.todayIso(),
+                    workCovered = if (scheme.subStrand.isNotBlank()) "Covered ${scheme.subStrand}." else "",
+                    remarks = "Taught as planned"
+                )
+            }.onSuccess { result ->
+                _uiState.update { it.copy(pipelineBusySchemeId = null) }
+                if (result.unsupported) {
+                    prepareRecordFromScheme(scheme)
+                    onFallbackToEditor?.invoke()
+                    showToast("Backend mark-taught is not published yet; opened record logger")
+                } else {
+                    showToast(
+                        when {
+                            result.duplicate -> "Already recorded in Record of Work"
+                            result.message.isNotBlank() -> result.message
+                            else -> "Marked taught in Record of Work"
+                        }
+                    )
+                    fetchSchemesForSubject(scheme.subject)
+                }
+            }.onFailure { failure ->
+                _uiState.update {
+                    it.copy(pipelineBusySchemeId = null, schemeError = failure.message ?: "Could not mark lesson taught")
+                }
+            }
         }
     }
 
@@ -1263,10 +1447,31 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         return anyDayMatch?.time?.replace(" / ", " – ")?.replace(" /", " –").orEmpty()
     }
 
+    private fun buildLessonDevelopmentDraft(scheme: SchemeEntry): String {
+        val expLines = scheme.experiences
+            .lines()
+            .map { it.trim().removePrefix("•").removePrefix("-").trim() }
+            .filter { it.isNotBlank() && !it.startsWith("The learner is guided", ignoreCase = true) }
+        if (expLines.isEmpty()) {
+            return "Step 1 (10 min): Teacher guides learners to explore ${scheme.subStrand.ifBlank { scheme.strand }}.\n" +
+                "Step 2 (15 min): Learners work in pairs/groups on hands-on activities.\n" +
+                "Step 3 (10 min): Learners share findings and practice key skills."
+        }
+        return expLines.take(3).mapIndexed { index, step ->
+            val duration = when (index) {
+                0 -> "10 min"
+                1 -> "15 min"
+                else -> "10 min"
+            }
+            "Step ${index + 1} ($duration): $step"
+        }.joinToString("\n")
+    }
+
     fun preparePlanFromScheme(scheme: SchemeEntry) {
         val curr = matchingCurriculumForScheme(scheme)
         val termLabel = scheme.term.ifBlank { _uiState.value.activeTerm }
         val autoTime = timetableTimeForSubject(scheme.className, scheme.subject)
+        val leadKiq = scheme.kiq.lines().firstOrNull { it.isNotBlank() }?.trim().orEmpty()
         _uiState.update {
             it.copy(
                 planForm = PlanFormState(
@@ -1283,14 +1488,62 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     outcomes = scheme.outcomes,
                     kiq = scheme.kiq,
                     resources = scheme.resources,
-                    assess = scheme.assessment,
+                    assess = scheme.assessment.ifBlank { "Observation, oral questioning, and learner work" },
                     comps = curr?.competencies.orEmpty(),
                     values = curr?.values.orEmpty(),
-                    pcis = curr?.pcis.orEmpty()
+                    pcis = curr?.pcis.orEmpty(),
+                    previousKnowledge = "Prior learners' experiences in ${scheme.strand.ifBlank { scheme.subject }}.",
+                    org = "Pairs and small collaborative groups",
+                    intro = if (leadKiq.isNotBlank()) "Engage learners with key inquiry question: $leadKiq (5 min)." else "Review prior lesson and introduce ${scheme.subStrand} (5 min).",
+                    dev = buildLessonDevelopmentDraft(scheme),
+                    concl = "Learners summarise key concepts and complete a quick exit check (5 min).",
+                    summary = "Key learning points on ${scheme.subStrand.ifBlank { scheme.strand }}.",
+                    ext = "Extended practice: learners apply ${scheme.subStrand} using locally available resources.",
+                    differentiation = "Provide concrete aids & peer support for AE/BE learners; enrichment prompt for EE learners.",
+                    documentStatus = "Draft"
                 )
             )
         }
         fetchSchemesForSubject(scheme.subject)
+    }
+
+    fun preparePlanFromCarryOver(record: RecordOfWorkEntry) {
+        val scheme = _uiState.value.schemes.firstOrNull {
+            it.id == record.schemeId ||
+                (it.className == record.className && it.subject == record.subject && it.weekNum == record.weekNum && it.lesson == record.lesson)
+        }
+        if (scheme != null) {
+            preparePlanFromScheme(scheme)
+            _uiState.update { current ->
+                current.copy(
+                    planForm = current.planForm.copy(
+                        previousKnowledge = "Carry-over from ${record.week}${if (record.lesson.isNotBlank()) " L${record.lesson}" else ""} (${record.status}): ${record.reason.ifBlank { record.work }}",
+                        intro = "Revisit pending work: ${record.nextAction.ifBlank { record.work }} (5 min).",
+                        documentStatus = "Draft"
+                    )
+                )
+            }
+            return
+        }
+        val autoTime = timetableTimeForSubject(record.className, record.subject)
+        _uiState.update {
+            it.copy(
+                planForm = PlanFormState(
+                    subj = record.subject,
+                    date = ElimuUtils.todayIso(),
+                    time = autoTime,
+                    schemeId = record.schemeId,
+                    term = it.activeTerm,
+                    weekNum = record.weekNum,
+                    lessonNum = (record.lesson.toIntOrNull() ?: 1),
+                    strand = record.strand.substringBefore(" \u203A ").trim(),
+                    sub = record.subStrand.ifBlank { record.topic },
+                    previousKnowledge = "Carry-over from ${record.week}${if (record.lesson.isNotBlank()) " L${record.lesson}" else ""} (${record.status}): ${record.reason.ifBlank { record.work }}",
+                    intro = "Continue pending lesson work: ${record.nextAction.ifBlank { record.work }} (5 min).",
+                    documentStatus = "Draft"
+                )
+            )
+        }
     }
 
     fun preparePlanForSubject(subjectName: String) {
@@ -1353,6 +1606,53 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun editLessonPlan(plan: LessonPlanEntry) {
+        _uiState.update {
+            it.copy(
+                planForm = PlanFormState(
+                    subj = plan.subject,
+                    from = plan.schemeId,
+                    date = plan.date.ifBlank { ElimuUtils.todayIso() },
+                    time = plan.time,
+                    boys = plan.boys,
+                    girls = plan.girls,
+                    strand = plan.strand,
+                    sub = plan.subStrand,
+                    outcomes = plan.outcomes,
+                    kiq = plan.kiq,
+                    comps = plan.competencies,
+                    values = plan.values,
+                    pcis = plan.pcis,
+                    resources = plan.resources,
+                    org = plan.organisation,
+                    intro = plan.introduction,
+                    dev = plan.development,
+                    concl = plan.conclusion,
+                    summary = plan.summary,
+                    ext = plan.extendedActivities,
+                    assess = plan.assessment,
+                    reflect = plan.reflection,
+                    schemeId = plan.schemeId,
+                    term = plan.term,
+                    weekNum = plan.weekNum,
+                    lessonNum = plan.lessonNum,
+                    previousKnowledge = plan.previousKnowledge,
+                    differentiation = plan.differentiation,
+                    documentStatus = plan.documentStatus,
+                    editingId = plan.id
+                )
+            )
+        }
+    }
+
+    fun cancelPlanEdit() {
+        val current = _uiState.value
+        val subj = current.planForm.subj.ifBlank { defaultCurriculumSubject(current.selectedClass) }
+        _uiState.update {
+            it.copy(planForm = PlanFormState(subj = subj, date = ElimuUtils.todayIso(), term = current.activeTerm))
+        }
+    }
+
     fun addLessonPlan() {
         val s = _uiState.value
         val f = s.planForm
@@ -1361,8 +1661,10 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val subj = f.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
+        val resolvedSchemeId = f.schemeId.ifBlank { f.from }
+        val isEdit = f.editingId.isNotBlank()
         val entry = LessonPlanEntry(
-            id = UUID.randomUUID().toString(),
+            id = if (isEdit) f.editingId else UUID.randomUUID().toString(),
             className = s.selectedClass,
             subject = subj,
             date = f.date.ifBlank { ElimuUtils.todayIso() },
@@ -1385,19 +1687,121 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             extendedActivities = f.ext.trim(),
             assessment = f.assess.trim(),
             reflection = f.reflect.trim(),
-            schemeId = f.from,
+            schemeId = resolvedSchemeId,
             term = f.term.ifBlank { s.activeTerm },
             weekNum = f.weekNum,
-            lessonNum = f.lessonNum
+            lessonNum = f.lessonNum,
+            syncStatus = "local",
+            previousKnowledge = f.previousKnowledge.trim(),
+            differentiation = f.differentiation.trim(),
+            documentStatus = f.documentStatus.ifBlank { "Draft" }
         )
-        _uiState.update {
-            it.copy(
-                lessonPlans = listOf(entry) + it.lessonPlans,
-                planForm = PlanFormState(subj = subj, date = ElimuUtils.todayIso(), term = it.activeTerm)
+        _uiState.update { current ->
+            val updatedList = if (isEdit) {
+                current.lessonPlans.map { if (it.id == entry.id) entry else it }
+            } else {
+                listOf(entry) + current.lessonPlans
+            }
+            current.copy(
+                lessonPlans = updatedList,
+                planForm = PlanFormState(subj = subj, date = ElimuUtils.todayIso(), term = current.activeTerm)
             )
         }
         persistCurrentState()
-        showToast("Lesson plan saved on this device; not synchronized")
+        val client = backend
+        if (client != null && s.backendConnected) {
+            viewModelScope.launch {
+                runCatching { client.syncLessonPlans(listOf(entry)) }
+                    .onSuccess { res ->
+                        if (!res.unsupported && entry.id in res.syncedIds) {
+                            _uiState.update { cur ->
+                                cur.copy(lessonPlans = cur.lessonPlans.map { if (it.id == entry.id) it.copy(syncStatus = "synced") else it })
+                            }
+                            persistCurrentState()
+                            fetchSchemesForSubject(subj)
+                            showToast(if (isEdit) "Lesson plan updated & synced" else "Lesson plan saved & synced")
+                        } else {
+                            showToast(if (isEdit) "Lesson plan updated locally" else "Lesson plan saved; queued for sync")
+                        }
+                    }
+                    .onFailure {
+                        showToast("Lesson plan saved locally; will sync when online")
+                    }
+            }
+        } else {
+            showToast(if (isEdit) "Lesson plan updated locally" else "Lesson plan saved offline")
+        }
+    }
+
+    fun confirmLessonPlan(id: String) {
+        var updatedEntry: LessonPlanEntry? = null
+        _uiState.update { current ->
+            current.copy(
+                lessonPlans = current.lessonPlans.map { plan ->
+                    if (plan.id == id) {
+                        val nextStatus = if (plan.documentStatus == "Draft") "Confirmed" else "Endorsed"
+                        plan.copy(documentStatus = nextStatus, syncStatus = "local").also { updatedEntry = it }
+                    } else plan
+                }
+            )
+        }
+        persistCurrentState()
+        val target = updatedEntry
+        val client = backend
+        if (target != null && client != null && _uiState.value.backendConnected) {
+            viewModelScope.launch {
+                runCatching { client.syncLessonPlans(listOf(target)) }
+                    .onSuccess { res ->
+                        if (!res.unsupported && target.id in res.syncedIds) {
+                            _uiState.update { cur ->
+                                cur.copy(lessonPlans = cur.lessonPlans.map { if (it.id == target.id) it.copy(syncStatus = "synced") else it })
+                            }
+                            persistCurrentState()
+                        }
+                    }
+            }
+        }
+        showToast("Lesson plan status updated")
+    }
+
+    fun markLessonPlanTaught(plan: LessonPlanEntry, onFallbackToEditor: (() -> Unit)? = null) {
+        val client = backend
+        val canUseBackend = client != null && _uiState.value.backendConnected &&
+            plan.schemeId.isNotBlank() && !plan.schemeId.startsWith("local_") && !plan.schemeId.startsWith("seed_")
+        if (!canUseBackend) {
+            prepareRecordFromPlan(plan)
+            onFallbackToEditor?.invoke()
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(pipelineBusySchemeId = plan.schemeId) }
+            runCatching {
+                client!!.markLessonTaught(
+                    schemeId = plan.schemeId,
+                    day = ElimuUtils.todayIso(),
+                    workCovered = if (plan.subStrand.isNotBlank()) "Covered ${plan.subStrand}." else "",
+                    remarks = plan.reflection.ifBlank { "Taught as planned" }
+                )
+            }.onSuccess { res ->
+                _uiState.update { it.copy(pipelineBusySchemeId = null) }
+                if (res.unsupported) {
+                    prepareRecordFromPlan(plan)
+                    onFallbackToEditor?.invoke()
+                } else {
+                    showToast(
+                        when {
+                            res.duplicate -> "Already logged in Record of Work"
+                            res.message.isNotBlank() -> res.message
+                            else -> "Marked taught in Record of Work"
+                        }
+                    )
+                    fetchSchemesForSubject(plan.subject)
+                }
+            }.onFailure { err ->
+                _uiState.update { it.copy(pipelineBusySchemeId = null) }
+                showToast(err.message ?: "Could not mark lesson taught")
+            }
+        }
     }
 
     fun deleteLessonPlan(id: String) {
@@ -1418,7 +1822,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     from = plan.id,
                     week = "Week $wkNum",
                     date = today,
-                    status = "Taught",
+                    status = "Fully covered",
                     schemeId = plan.schemeId,
                     lessonPlanId = plan.id,
                     topic = plan.subStrand.ifBlank { plan.strand },
@@ -1429,7 +1833,9 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     work = if (plan.subStrand.isNotBlank()) "Covered ${plan.subStrand}." else "",
                     reflect = plan.reflection,
                     classSize = classTotal.takeIf { it > 0 }?.toString().orEmpty(),
-                    absences = counts.absent.takeIf { counts.present + counts.absent > 0 }?.toString().orEmpty()
+                    absences = counts.absent.takeIf { counts.present + counts.absent > 0 }?.toString().orEmpty(),
+                    homework = plan.extendedActivities,
+                    documentStatus = "Draft"
                 )
             )
         }
@@ -1449,7 +1855,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     from = "",
                     week = "Week $wkNum",
                     date = today,
-                    status = "Taught",
+                    status = "Fully covered",
                     schemeId = scheme.id,
                     lessonPlanId = "",
                     topic = scheme.subStrand.ifBlank { scheme.strand },
@@ -1460,7 +1866,8 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                     work = if (scheme.subStrand.isNotBlank()) "Covered ${scheme.subStrand}." else "",
                     reflect = scheme.remarks,
                     classSize = classTotal.takeIf { it > 0 }?.toString().orEmpty(),
-                    absences = counts.absent.takeIf { counts.present + counts.absent > 0 }?.toString().orEmpty()
+                    absences = counts.absent.takeIf { counts.present + counts.absent > 0 }?.toString().orEmpty(),
+                    documentStatus = "Draft"
                 )
             )
         }
@@ -1496,7 +1903,7 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
                 recordForm = RecordFormState(
                     subj = subj,
                     date = it.recordForm.date.ifBlank { today },
-                    status = "Taught",
+                    status = "Fully covered",
                     classSize = it.recordForm.classSize.ifBlank { classTotal.takeIf { n -> n > 0 }?.toString().orEmpty() },
                     absences = it.recordForm.absences.ifBlank { counts.absent.takeIf { counts.present + counts.absent > 0 }?.toString().orEmpty() }
                 )
@@ -1523,29 +1930,70 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
         prepareRecordFromScheme(scheme)
     }
 
+    fun editRecord(record: RecordOfWorkEntry) {
+        _uiState.update {
+            it.copy(
+                recordForm = RecordFormState(
+                    subj = record.subject,
+                    from = record.lessonPlanId,
+                    week = record.week.ifBlank { "Week ${record.weekNum.coerceAtLeast(1)}" },
+                    weekNum = record.weekNum,
+                    date = record.date.ifBlank { ElimuUtils.todayIso() },
+                    lesson = record.lesson,
+                    status = record.status.ifBlank { "Fully covered" },
+                    strand = record.strand,
+                    work = record.work,
+                    reflect = record.reflect,
+                    schemeId = record.schemeId,
+                    lessonPlanId = record.lessonPlanId,
+                    topic = record.topic,
+                    subStrand = record.subStrand,
+                    classSize = record.classSize,
+                    absences = record.absences,
+                    homework = record.homework,
+                    reason = record.reason,
+                    nextAction = record.nextAction,
+                    documentStatus = record.documentStatus,
+                    editingId = record.id
+                )
+            )
+        }
+    }
+
+    fun cancelRecordEdit() {
+        val s = _uiState.value
+        val subj = s.recordForm.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
+        _uiState.update {
+            it.copy(recordForm = RecordFormState(subj = subj, date = ElimuUtils.todayIso(), status = "Fully covered"))
+        }
+    }
+
     fun addRecord() {
         val s = _uiState.value
         val f = s.recordForm
-        if (f.work.isBlank() && f.reflect.isBlank()) {
-            showToast("Write the work done or a reason first")
+        if (f.work.isBlank() && f.reflect.isBlank() && f.reason.isBlank()) {
+            showToast("Write the work covered or reason first")
             return
         }
         val subj = f.subj.ifBlank { defaultCurriculumSubject(s.selectedClass) }
         val wk = f.week.ifBlank { "Week 1" }
         val wn = wk.removePrefix("Week ").toIntOrNull() ?: f.weekNum.coerceAtLeast(1)
+        val resolvedStatus = f.status.ifBlank { "Fully covered" }
+        val isEdit = f.editingId.isNotBlank()
+        val existing = if (isEdit) s.records.firstOrNull { it.id == f.editingId } else null
         val entry = RecordOfWorkEntry(
-            id = UUID.randomUUID().toString(),
+            id = if (isEdit) f.editingId else UUID.randomUUID().toString(),
             className = s.selectedClass,
             subject = subj,
             week = wk,
             weekNum = wn,
             date = f.date.ifBlank { ElimuUtils.todayIso() },
             lesson = f.lesson.trim(),
-            status = f.status.ifBlank { "Taught" },
+            status = resolvedStatus,
             strand = f.strand.trim(),
             work = f.work.trim(),
             reflect = f.reflect.trim(),
-            signed = "",
+            signed = existing?.signed.orEmpty(),
             schemeId = f.schemeId,
             lessonPlanId = f.lessonPlanId,
             topic = f.topic.ifBlank { f.subStrand.ifBlank { f.work } },
@@ -1553,9 +2001,19 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             classSize = f.classSize,
             absences = f.absences,
             homework = f.homework,
-            syncStatus = "local"
+            syncStatus = "local",
+            reason = f.reason.trim(),
+            nextAction = f.nextAction.trim(),
+            documentStatus = f.documentStatus.ifBlank { "Draft" },
+            reviewStatus = if (existing?.reviewStatus.orEmpty().isNotBlank()) "pending" else "",
+            reviewComment = if (existing?.reviewStatus.equals("returned", ignoreCase = true)) "" else existing?.reviewComment.orEmpty()
         )
-        val remarkText = "${entry.status} on ${entry.date}${if (entry.reflect.isNotBlank()) " \u2014 ${entry.reflect}" else ""}"
+        val remarkText = buildString {
+            append("${entry.status} on ${entry.date}")
+            if (entry.reason.isNotBlank()) append(" (${entry.reason})")
+            if (entry.nextAction.isNotBlank()) append(" \u00B7 Next: ${entry.nextAction}")
+            else if (entry.reflect.isNotBlank()) append(" \u2014 ${entry.reflect}")
+        }
         val linkedScheme = f.schemeId.takeIf { it.isNotBlank() }?.let { sid -> s.schemes.firstOrNull { it.id == sid } }
         _uiState.update { current ->
             val updatedSchemes = if (linkedScheme != null) {
@@ -1563,40 +2021,125 @@ class ElimuViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 current.schemes
             }
+            val updatedRecords = if (isEdit) {
+                current.records.map { if (it.id == entry.id) entry else it }
+            } else {
+                current.records + entry
+            }
             current.copy(
-                records = current.records + entry,
+                records = updatedRecords,
                 schemes = updatedSchemes,
-                recordForm = RecordFormState(subj = subj, date = ElimuUtils.todayIso(), status = "Taught")
+                recordForm = RecordFormState(subj = subj, date = ElimuUtils.todayIso(), status = "Fully covered")
             )
         }
         persistCurrentState()
         val client = backend
-        if (linkedScheme != null && client != null && s.backendConnected &&
-            !linkedScheme.id.startsWith("local_") && !linkedScheme.id.startsWith("seed_")
-        ) {
+        if (client != null && s.backendConnected) {
             val subjectId = CurriculumData.subjectsForClass(s.selectedClass).firstOrNull { it.name == subj }?.code
-            if (!subjectId.isNullOrBlank()) {
-                viewModelScope.launch {
+            viewModelScope.launch {
+                val syncRes = runCatching { client.syncRecords(listOf(entry)) }
+                syncRes.onSuccess { res ->
+                    if (!res.unsupported && entry.id in res.syncedIds) {
+                        _uiState.update { cur ->
+                            cur.copy(records = cur.records.map { if (it.id == entry.id) it.copy(syncStatus = "synced") else it })
+                        }
+                        persistCurrentState()
+                    }
+                }
+                if (linkedScheme != null && !subjectId.isNullOrBlank() &&
+                    !linkedScheme.id.startsWith("local_") && !linkedScheme.id.startsWith("seed_")
+                ) {
                     runCatching {
                         client.saveScheme(s.selectedClass, subjectId, linkedScheme.term, linkedScheme.copy(remarks = remarkText))
+                    }.onFailure { err ->
+                        showToast("Record saved locally; scheme remark sync failed (${err.message ?: "check connection"})")
                     }
+                }
+                if (syncRes.isSuccess && syncRes.getOrNull()?.unsupported == false) {
+                    fetchSchemesForSubject(subj)
                 }
             }
         }
-        showToast(if (linkedScheme != null) "Record saved & scheme remarks updated" else "Record saved on this device; not synchronized")
+        showToast(
+            when {
+                ElimuUtils.needsCarryOverStatus(entry.status) -> "Saved (${entry.status}). Carry remaining work into your next lesson plan."
+                linkedScheme != null -> "Record saved & scheme coverage updated"
+                else -> if (isEdit) "Record updated" else "Record saved on this device"
+            }
+        )
     }
 
     fun signRecord(id: String) {
         val user = _uiState.value.user ?: "Teacher"
         val stamp = "$user, ${ElimuUtils.todayDisplay()}"
+        var signedEntry: RecordOfWorkEntry? = null
         _uiState.update { state ->
             state.copy(
                 records = state.records.map { item ->
-                    if (item.id == id) item.copy(signed = stamp) else item
+                    if (item.id == id) {
+                        item.copy(signed = stamp, documentStatus = "Confirmed", syncStatus = "local").also { signedEntry = it }
+                    } else item
                 }
             )
         }
         persistCurrentState()
+        val target = signedEntry
+        val client = backend
+        if (target != null && client != null && _uiState.value.backendConnected) {
+            viewModelScope.launch {
+                runCatching { client.syncRecords(listOf(target)) }
+                    .onSuccess { res ->
+                        if (!res.unsupported && target.id in res.syncedIds) {
+                            _uiState.update { cur ->
+                                cur.copy(records = cur.records.map { if (it.id == target.id) it.copy(syncStatus = "synced") else it })
+                            }
+                            persistCurrentState()
+                        }
+                    }
+            }
+        }
+        showToast("Record confirmed & signed")
+    }
+
+    fun reviewRecordOfWork(record: RecordOfWorkEntry, decision: String, comment: String) {
+        val cleanComment = comment.trim()
+        if (decision == "returned" && cleanComment.isBlank()) {
+            showToast("Add a comment explaining what needs correction before returning")
+            return
+        }
+        val client = backend
+        if (client == null || !_uiState.value.backendConnected) {
+            showToast("Connect to the school backend to submit HOD review")
+            return
+        }
+        viewModelScope.launch {
+            runCatching { client.reviewRecordOfWork(record.id, decision, cleanComment) }
+                .onSuccess { res ->
+                    if (res.unsupported) {
+                        showToast("Backend HOD review endpoint is not published yet")
+                    } else {
+                        _uiState.update { cur ->
+                            cur.copy(
+                                records = cur.records.map { item ->
+                                    if (item.id == record.id) {
+                                        item.copy(
+                                            reviewStatus = decision,
+                                            reviewComment = cleanComment,
+                                            documentStatus = if (decision == "approved") "Endorsed" else "Draft"
+                                        )
+                                    } else item
+                                }
+                            )
+                        }
+                        persistCurrentState()
+                        fetchSchemesForSubject(record.subject)
+                        showToast(if (decision == "approved") "Record approved" else "Record returned for revision")
+                    }
+                }
+                .onFailure { err ->
+                    showToast(err.message ?: "HOD review failed")
+                }
+        }
     }
 
     fun deleteRecord(id: String) {

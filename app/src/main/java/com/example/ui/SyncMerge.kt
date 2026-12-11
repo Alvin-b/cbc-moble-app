@@ -1,6 +1,8 @@
 package com.example.ui
 
 import com.example.data.AttendanceStatus
+import com.example.data.LessonPlanEntry
+import com.example.data.RecordOfWorkEntry
 import com.example.data.SyncOutboxItem
 
 private val awaitingReadBackStatuses = setOf("sent", "submitted")
@@ -57,4 +59,34 @@ internal fun reconcileMarksOutbox(
     if (item.kind != "marks" || item.status !in awaitingReadBackStatuses) return@mapNotNull item
     if (server[item.key] == item.value) null
     else item.copy(status = "failed", error = "The latest school-server read-back did not confirm this value. Review and retry if appropriate.")
+}
+
+internal fun mergeServerLessonPlans(
+    className: String,
+    subjectName: String,
+    server: List<LessonPlanEntry>,
+    local: List<LessonPlanEntry>,
+): List<LessonPlanEntry> {
+    val otherScopes = local.filter { it.className != className || it.subject != subjectName }
+    val localUnsynced = local.filter {
+        it.className == className && it.subject == subjectName && it.syncStatus != "synced"
+    }
+    val unsyncedIds = localUnsynced.mapTo(HashSet()) { it.id }
+    val mergedRemote = server.filterNot { it.id in unsyncedIds }
+    return otherScopes + localUnsynced + mergedRemote
+}
+
+internal fun mergeServerRecords(
+    className: String,
+    subjectName: String,
+    server: List<RecordOfWorkEntry>,
+    local: List<RecordOfWorkEntry>,
+): List<RecordOfWorkEntry> {
+    val otherScopes = local.filter { it.className != className || it.subject != subjectName }
+    val localUnsynced = local.filter {
+        it.className == className && it.subject == subjectName && it.syncStatus != "synced"
+    }
+    val unsyncedIds = localUnsynced.mapTo(HashSet()) { it.id }
+    val mergedRemote = server.filterNot { it.id in unsyncedIds }
+    return otherScopes + localUnsynced + mergedRemote
 }

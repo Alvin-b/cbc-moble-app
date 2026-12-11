@@ -97,10 +97,12 @@ object ElimuPrintUtils {
                 <span><strong>TIME:</strong> ${htmlEscape(plan.time.ifBlank { "-" })}</span>
                 <span><strong>ROLL:</strong> ${htmlEscape(roll.ifBlank { "-" })}</span>
                 <span><strong>TEACHER:</strong> ${htmlEscape(teacher)}</span>
+                <span><strong>STATUS:</strong> ${htmlEscape(plan.documentStatus)}</span>
             </div>
             <table>
                 ${row("Strand", plan.strand)}
                 ${row("Sub-strand", plan.subStrand)}
+                ${row("Previous knowledge", plan.previousKnowledge)}
                 ${row("Specific learning outcomes", plan.outcomes)}
                 ${row("Key inquiry question(s)", plan.kiq)}
                 ${row("Core competencies", plan.competencies)}
@@ -114,6 +116,7 @@ object ElimuPrintUtils {
                 ${row("Summary", plan.summary)}
                 ${row("Extended activities", plan.extendedActivities)}
                 ${row("Assessment", plan.assessment)}
+                ${row("Differentiation & support", plan.differentiation)}
                 ${row("Reflection", plan.reflection)}
             </table>
             </body></html>"""
@@ -128,6 +131,17 @@ object ElimuPrintUtils {
         records: List<RecordOfWorkEntry>
     ): String {
         val body = records.joinToString("") { r ->
+            val notes = buildList {
+                if (r.reflect.isNotBlank()) add(r.reflect)
+                if (r.reason.isNotBlank()) add("Reason: ${r.reason}")
+                if (r.nextAction.isNotBlank()) add("Next: ${r.nextAction}")
+                if (r.reviewComment.isNotBlank()) add("HOD review: ${r.reviewComment}")
+            }.joinToString("\n")
+            val signCell = buildList {
+                if (r.signed.isNotBlank()) add(r.signed)
+                if (r.reviewStatus.isNotBlank()) add("HOD: ${r.reviewStatus}")
+                else if (r.documentStatus.isNotBlank()) add("[${r.documentStatus}]")
+            }.joinToString("\n")
             listOf(
                 r.week,
                 r.lesson,
@@ -136,8 +150,8 @@ object ElimuPrintUtils {
                 r.strand.ifBlank { r.topic },
                 r.work,
                 r.homework,
-                r.reflect,
-                r.signed
+                notes,
+                signCell
             ).joinToString("", "<tr>", "</tr>") { "<td>${htmlEscape(it).replace("\n", "<br>")}</td>" }
         }
         return """<!doctype html><html><head><meta charset="utf-8"><style>
@@ -146,12 +160,15 @@ object ElimuPrintUtils {
             .meta{display:flex;justify-content:space-between;font-size:10px;margin-bottom:8px}
             table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #000;padding:4px;font-size:9px;vertical-align:top;overflow-wrap:anywhere}
             th{background:#eee;font-weight:bold;text-align:left}tr{break-inside:avoid}thead{display:table-header-group}
+            .endorse{display:flex;justify-content:space-between;margin-top:12px;font-size:10px}
             </style></head><body>
             <h2>${htmlEscape("$className - $subject RECORDS OF WORK COVERED ($term)")}</h2>
             <div class="meta"><span><strong>SCHOOL:</strong> ${htmlEscape(school.ifBlank { "ElimuTrack School" })}</span><span><strong>TEACHER:</strong> ${htmlEscape(teacher)}</span></div>
             <table><thead><tr>
-                <th>WEEK</th><th>LSN</th><th>DATE</th><th>STATUS</th><th>STRAND / SUB-STRAND</th><th>WORK COVERED</th><th>HOMEWORK</th><th>REFLECTION</th><th>SIGN</th>
-            </tr></thead><tbody>$body</tbody></table></body></html>"""
+                <th>WEEK</th><th>LSN</th><th>DATE</th><th>COVERAGE</th><th>STRAND / SUB-STRAND</th><th>WORK COVERED</th><th>HOMEWORK</th><th>REFLECTION & FOLLOW-UP</th><th>SIGN / STATUS</th>
+            </tr></thead><tbody>$body</tbody></table>
+            <div class="endorse"><span><strong>Headteacher / DOS Check:</strong> ___________________________</span><span><strong>Date & Stamp:</strong> _____________________</span></div>
+            </body></html>"""
     }
 
     fun reportCardPrintHtml(data: ReportCardPrintData): String {

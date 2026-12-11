@@ -5,8 +5,12 @@ import com.example.data.CurriculumData
 import com.example.data.ElimuPrintUtils
 import com.example.data.ElimuUtils
 import com.example.data.LessonPlanEntry
+import com.example.data.PipelineStage
+import com.example.data.PlanFormState
+import com.example.data.RecordFormState
 import com.example.data.RecordOfWorkEntry
 import com.example.data.ReportCardPrintData
+import com.example.data.SchemeEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -124,12 +128,18 @@ class CbeEnhancementsTest {
             summary = "Key rules",
             extendedActivities = "Home practice",
             assessment = "Oral quiz",
-            reflection = "Learners grasped concept"
+            reflection = "Learners grasped concept",
+            previousKnowledge = "Counting up to 10,000",
+            differentiation = "Provide number blocks for AE/BE learners",
+            documentStatus = "Confirmed"
         )
         val planHtml = ElimuPrintUtils.lessonPlanPrintHtml("Elimu <Primary>", "Tr. Jane", plan)
         assertTrue(planHtml.contains("CBC / CBE OFFICIAL LESSON PLAN"))
         assertTrue(planHtml.contains("Elimu &lt;Primary&gt;"))
         assertTrue(planHtml.contains("Work through examples &lt;guided&gt;"))
+        assertTrue(planHtml.contains("Counting up to 10,000"))
+        assertTrue(planHtml.contains("Provide number blocks for AE/BE learners"))
+        assertTrue(planHtml.contains("Confirmed"))
 
         val record = RecordOfWorkEntry(
             id = "rw1",
@@ -139,12 +149,17 @@ class CbeEnhancementsTest {
             weekNum = 1,
             date = "2026-10-12",
             lesson = "1",
-            status = "Taught",
+            status = "Partially covered",
             strand = "1.0 Numbers",
             work = "Covered place value & rounding",
             reflect = "Good engagement",
             signed = "Tr. Jane",
-            homework = "Exercise 1B"
+            homework = "Exercise 1B",
+            reason = "Time was insufficient",
+            nextAction = "Continue remaining activity in next lesson",
+            documentStatus = "Confirmed",
+            reviewStatus = "approved",
+            reviewComment = "Well sequenced follow-up"
         )
         val recordsHtml = ElimuPrintUtils.recordsOfWorkPrintHtml(
             school = "Elimu Academy",
@@ -157,6 +172,20 @@ class CbeEnhancementsTest {
         assertTrue(recordsHtml.contains("RECORDS OF WORK COVERED"))
         assertTrue(recordsHtml.contains("Covered place value &amp; rounding"))
         assertTrue(recordsHtml.contains("Exercise 1B"))
+        assertTrue(recordsHtml.contains("Time was insufficient"))
+        assertTrue(recordsHtml.contains("Continue remaining activity in next lesson"))
+        assertTrue(recordsHtml.contains("HOD review: Well sequenced follow-up"))
+        assertTrue(recordsHtml.contains("HOD: approved"))
+        assertTrue(recordsHtml.contains("Headteacher / DOS Check"))
+
+        assertTrue(ElimuUtils.isFullyCoveredStatus("Fully covered"))
+        assertTrue(ElimuUtils.isFullyCoveredStatus("Taught"))
+        assertFalse(ElimuUtils.isFullyCoveredStatus("Partially covered"))
+        assertTrue(ElimuUtils.isPartiallyCoveredStatus("Partially covered"))
+        assertTrue(ElimuUtils.needsCarryOverStatus("Partially covered"))
+        assertTrue(ElimuUtils.needsCarryOverStatus("Not taught"))
+        assertTrue(ElimuUtils.needsCarryOverStatus("Rescheduled"))
+        assertFalse(ElimuUtils.needsCarryOverStatus("Fully covered"))
 
         val reportHtml = ElimuPrintUtils.reportCardPrintHtml(
             ReportCardPrintData(
@@ -210,5 +239,80 @@ class CbeEnhancementsTest {
         assertTrue(brief.contains("AE (AE1)"))
         assertTrue(brief.contains("Areas needing extra support: Mathematics"))
         assertTrue(brief.contains("Suggested home activities (PE&E):"))
+    }
+
+    @Test
+    fun buildPipelineItems_connectsSchemesPlansAndRecordsAcrossAllStages() {
+        val s1 = SchemeEntry(
+            id = "sch-1", className = "Grade 7 Eta", subject = "Mathematics",
+            week = "Week 1", weekNum = 1, lesson = "1", strand = "Numbers",
+            subStrand = "Whole Numbers", outcomes = "Read numbers", experiences = "Discuss",
+            kiq = "How?", resources = "Charts", assessment = "Oral", curriculumId = 1
+        )
+        val s2 = s1.copy(id = "sch-2", weekNum = 1, lesson = "2", subStrand = "Place Value")
+        val s3 = s1.copy(id = "sch-3", week = "Week 2", weekNum = 2, lesson = "1", subStrand = "Fractions")
+        val s4 = s1.copy(id = "sch-4", week = "Week 2", weekNum = 2, lesson = "2", subStrand = "Decimals")
+        val s5 = s1.copy(id = "sch-5", week = "Week 3", weekNum = 3, lesson = "1", subStrand = "Percentages")
+        val s6 = s1.copy(id = "sch-6", week = "Week 3", weekNum = 3, lesson = "2", subStrand = "Ratios")
+
+        val planForS2 = LessonPlanEntry(
+            id = "lp-2", className = "Grade 7 Eta", subject = "Mathematics", date = "2026-10-05",
+            time = "8:20", boys = "15", girls = "15", strand = "Numbers", subStrand = "Place Value",
+            outcomes = "", kiq = "", competencies = "", values = "", pcis = "", resources = "",
+            organisation = "", introduction = "", development = "", conclusion = "", summary = "",
+            extendedActivities = "", assessment = "", reflection = "",
+            schemeId = "sch-2", weekNum = 1, lessonNum = 2
+        )
+        // Fallback match by className + subject + weekNum + lessonNum (empty schemeId)
+        val planForS3 = planForS2.copy(
+            id = "lp-3", subStrand = "Fractions", schemeId = "", weekNum = 2, lessonNum = 1
+        )
+
+        val recTaught = RecordOfWorkEntry(
+            id = "rw-3", className = "Grade 7 Eta", subject = "Mathematics",
+            week = "Week 2", weekNum = 2, date = "2026-10-06", lesson = "1",
+            status = "Fully covered", strand = "Numbers", work = "Covered Fractions",
+            reflect = "Good", signed = "", schemeId = "", lessonPlanId = "lp-3"
+        )
+        val recFollowUp = recTaught.copy(
+            id = "rw-4", week = "Week 2", weekNum = 2, lesson = "2",
+            status = "Partially covered", schemeId = "sch-4", lessonPlanId = ""
+        )
+        val recReturned = recTaught.copy(
+            id = "rw-5", week = "Week 3", weekNum = 3, lesson = "1",
+            status = "Fully covered", schemeId = "sch-5", lessonPlanId = "",
+            reviewStatus = "returned", reviewComment = "Add reflection"
+        )
+        val recApproved = recTaught.copy(
+            id = "rw-6", week = "Week 3", weekNum = 3, lesson = "2",
+            status = "Fully covered", schemeId = "sch-6", lessonPlanId = "",
+            reviewStatus = "approved"
+        )
+
+        // Pass unsorted schemes to verify chronological sorting
+        val items = ElimuUtils.buildPipelineItems(
+            schemes = listOf(s6, s3, s1, s5, s2, s4),
+            plans = listOf(planForS2, planForS3),
+            records = listOf(recTaught, recFollowUp, recReturned, recApproved)
+        )
+
+        assertEquals(listOf("sch-1", "sch-2", "sch-3", "sch-4", "sch-5", "sch-6"), items.map { it.scheme.id })
+        assertEquals(PipelineStage.NOT_PLANNED, items[0].stage)
+        assertNull(items[0].lessonPlan)
+        assertNull(items[0].record)
+
+        assertEquals(PipelineStage.PLANNED, items[1].stage)
+        assertEquals("lp-2", items[1].lessonPlan?.id)
+
+        assertEquals(PipelineStage.TAUGHT, items[2].stage)
+        assertEquals("lp-3", items[2].lessonPlan?.id)
+        assertEquals("rw-3", items[2].record?.id)
+
+        assertEquals(PipelineStage.NEEDS_FOLLOW_UP, items[3].stage)
+        assertEquals(PipelineStage.RETURNED, items[4].stage)
+        assertEquals(PipelineStage.APPROVED, items[5].stage)
+
+        assertEquals("", PlanFormState().editingId)
+        assertEquals("", RecordFormState().editingId)
     }
 }

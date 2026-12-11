@@ -20,11 +20,7 @@ class ElimuBackendClient(
 ) {
     var onUnauthorized: (() -> Unit)? = null
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .build()
+    private val http = sharedHttp
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     fun setToken(value: String?) { token = value }
@@ -52,9 +48,15 @@ class ElimuBackendClient(
         }
         val sessionToken = response.optString("token")
         if (sessionToken.isBlank()) throw IllegalStateException("The school server did not return a session token.")
-        val expiresAtMillis = response.optLong("expiresAtMillis")
-        if (expiresAtMillis <= System.currentTimeMillis()) {
-            throw IllegalStateException("The school server returned an invalid session expiry.")
+        val now = System.currentTimeMillis()
+        val rawExpiry = response.optLong("expiresAtMillis", 0L)
+        val expiresAtMillis = when {
+            rawExpiry > now -> rawExpiry
+            rawExpiry in 1L..now -> throw IllegalStateException("The school server returned an expired session.")
+            else -> {
+                val expiresInSeconds = response.optLong("expiresInSeconds", 0L)
+                if (expiresInSeconds > 0L) now + expiresInSeconds * 1000L else now + DEFAULT_SESSION_TTL_MILLIS
+            }
         }
         token = sessionToken
         return parseSession(response, sessionToken, expiresAtMillis)
@@ -201,7 +203,8 @@ class ElimuBackendClient(
         selections: List<SchemeDesignSelection>,
         rows: List<GeneratedSchemeRow>,
         repairRows: List<GeneratedSchemeRow>,
-        calendar: SchemeCalendar
+        calendar: SchemeCalendar,
+        fitToTerm: Boolean = false
     ): SchemeSaveResult = withContext(Dispatchers.IO) {
         val selJson = JSONArray().apply { selections.forEach { put(it.toJson()) } }
         val genBody = JSONObject()
@@ -210,18 +213,19 @@ class ElimuBackendClient(
             .put("term", term)
             .put("selections", selJson)
             .put("calendar", calendar.toJson())
-            .put("fitToTerm", false)
+            .put("fitToTerm", fitToTerm)
             .put("save", true)
-        try {
-            val response = request("/api/schemes/generate", "POST", genBody.toString())
-            SchemeSaveResult(response.optInt("created"), response.optInt("skipped"), response.optInt("repaired"))
-        } catch (err: BackendHttpException) {
-            if (err.statusCode in setOf(404, 405, 501)) {
-                saveSchemeBulk(stream, subjectId, term, rows, repairRows, calendar)
-            } else {
-                throw err
+        val bodyText = genBody.toString()
+        val paths = listOf("/api/schemes/generate", "/api/public/v1/schemes/generate")
+        for (path in paths) {
+            try {
+                val response = request(path, "POST", bodyText)
+                return@withContext parseSchemeSaveResult(response, stream, subjectId, term)
+            } catch (err: BackendHttpException) {
+                if (err.statusCode !in setOf(404, 405, 501)) throw err
             }
         }
+        saveSchemeBulk(stream, subjectId, term, rows, repairRows, calendar)
     }
 
     suspend fun saveSchemeBulk(
@@ -242,7 +246,7 @@ class ElimuBackendClient(
             .put("repairRows", repairs)
             .put("calendar", calendar.toJson())
         val response = request("/api/schemes/bulk", "POST", body.toString())
-        SchemeSaveResult(response.optInt("created"), response.optInt("skipped"), response.optInt("repaired"))
+        parseSchemeSaveResult(response, stream, subjectId, term)
     }
 
     suspend fun saveScheme(stream: String, subjectId: String, term: String, entry: SchemeEntry) = withContext(Dispatchers.IO) {
@@ -265,6 +269,231 @@ class ElimuBackendClient(
 
     suspend fun deleteScheme(id: String): Unit = withContext(Dispatchers.IO) {
         request("/api/schemes", "DELETE", JSONObject().put("id", id).toString())
+    }
+
+    suspend fun listLessonPlans(
+        stream: String,
+        subjectId: String,
+        defaultSubjectName: String
+    ): List<LessonPlanEntry> = withContext(Dispatchers.IO) {
+        val query = "?stream=${enc(stream)}&subject=${enc(subjectId)}"
+        try {
+            val response = request("/api/lesson-plans$query", "GET", null)
+            val arr = response.optJSONArray("plans")
+                ?: response.optJSONArray("rows")
+                ?: response.optJSONArray("items")
+                ?: response.optJSONArray("lessonPlans")
+                ?: response.optJSONArray("data")
+                ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val p = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = p.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                val weekNum = p.optInt("weekNum", p.optInt("week", 0)).coerceAtLeast(0)
+                val lessonNum = p.optInt("lessonNum", p.optInt("lesson", 0)).coerceAtLeast(0)
+                LessonPlanEntry(
+                    id = id,
+                    className = p.optString("stream").ifBlank { p.optString("className").ifBlank { stream } },
+                    subject = defaultSubjectName,
+                    date = p.optString("date").ifBlank { p.optString("lessonDate") },
+                    time = p.optString("time"),
+                    boys = p.optString("boys"),
+                    girls = p.optString("girls"),
+                    strand = p.optString("strand"),
+                    subStrand = p.optString("subStrand"),
+                    outcomes = p.optString("outcomes"),
+                    kiq = p.optString("kiq").ifBlank { p.optString("inquiry") },
+                    competencies = p.optString("competencies").ifBlank { p.optString("coreCompetencies") },
+                    values = p.optString("values"),
+                    pcis = p.optString("pcis"),
+                    resources = p.optString("resources"),
+                    organisation = p.optString("organisation"),
+                    introduction = p.optString("introduction"),
+                    development = p.optString("development").ifBlank { p.optString("steps").ifBlank { p.optString("lessonSteps") } },
+                    conclusion = p.optString("conclusion"),
+                    summary = p.optString("summary"),
+                    extendedActivities = p.optString("extendedActivities"),
+                    assessment = p.optString("assessment"),
+                    reflection = p.optString("reflection"),
+                    schemeId = p.optString("schemeId"),
+                    term = p.optString("term", ElimuUtils.currentTermLabel()).ifBlank { ElimuUtils.currentTermLabel() },
+                    weekNum = weekNum,
+                    lessonNum = lessonNum,
+                    syncStatus = "synced",
+                    previousKnowledge = p.optString("previousKnowledge"),
+                    differentiation = p.optString("differentiation"),
+                    documentStatus = p.optString("documentStatus").ifBlank {
+                        p.optString("status").ifBlank { "Confirmed" }
+                    }
+                )
+            }
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) emptyList() else throw err
+        }
+    }
+
+    suspend fun listRecordsOfWork(
+        stream: String,
+        subjectId: String,
+        defaultSubjectName: String
+    ): List<RecordOfWorkEntry> = withContext(Dispatchers.IO) {
+        val query = "?stream=${enc(stream)}&subject=${enc(subjectId)}"
+        try {
+            val response = request("/api/records-of-work$query", "GET", null)
+            val arr = response.optJSONArray("records")
+                ?: response.optJSONArray("rows")
+                ?: response.optJSONArray("items")
+                ?: response.optJSONArray("recordsOfWork")
+                ?: response.optJSONArray("data")
+                ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                val r = arr.optJSONObject(i) ?: return@mapNotNull null
+                val id = r.optString("id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                val rawWeekNum = r.optInt("weekNum", 0).takeIf { it > 0 }
+                    ?: r.optString("week").removePrefix("Week ").trim().toIntOrNull()
+                    ?: r.optInt("week", 1).coerceAtLeast(1)
+                val weekLabel = r.optString("week").takeIf { it.isNotBlank() && it.any(Char::isLetter) }
+                    ?: "Week $rawWeekNum"
+                val lessonText = r.optString("lesson").takeIf { it.isNotBlank() }
+                    ?: r.optInt("lessonNum", 0).takeIf { it > 0 }?.toString().orEmpty()
+                val reviewStatus = r.optString("reviewStatus").ifBlank { r.optString("hodStatus") }
+                val reviewComment = r.optString("reviewComment")
+                    .ifBlank { r.optString("reviewerComment") }
+                    .ifBlank { r.optString("returnComment") }
+                RecordOfWorkEntry(
+                    id = id,
+                    className = r.optString("stream").ifBlank { r.optString("className").ifBlank { stream } },
+                    subject = defaultSubjectName,
+                    week = weekLabel,
+                    weekNum = rawWeekNum,
+                    date = r.optString("date").ifBlank { r.optString("day") },
+                    lesson = lessonText,
+                    status = r.optString("status").ifBlank { r.optString("coverageStatus").ifBlank { "Fully covered" } },
+                    strand = r.optString("strand"),
+                    work = r.optString("work").ifBlank { r.optString("workCovered") },
+                    reflect = r.optString("reflect").ifBlank { r.optString("remarks").ifBlank { r.optString("reflection") } },
+                    signed = r.optString("signed").ifBlank { r.optString("teacherSigned") },
+                    schemeId = r.optString("schemeId"),
+                    lessonPlanId = r.optString("lessonPlanId"),
+                    topic = r.optString("topic").ifBlank { r.optString("subStrand") },
+                    subStrand = r.optString("subStrand"),
+                    classSize = r.optString("classSize"),
+                    absences = r.optString("absences"),
+                    homework = r.optString("homework"),
+                    syncStatus = "synced",
+                    reason = r.optString("reason"),
+                    nextAction = r.optString("nextAction"),
+                    documentStatus = r.optString("documentStatus").ifBlank {
+                        when (reviewStatus.lowercase()) {
+                            "approved" -> "Endorsed"
+                            "returned" -> "Draft"
+                            else -> "Confirmed"
+                        }
+                    },
+                    reviewStatus = reviewStatus,
+                    reviewComment = reviewComment
+                )
+            }
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) emptyList() else throw err
+        }
+    }
+
+    suspend fun autoPlanLesson(schemeId: String, lessonDate: String = ""): PipelineActionResult = withContext(Dispatchers.IO) {
+        val payload = JSONObject().put("schemeId", schemeId)
+        if (lessonDate.isNotBlank()) payload.put("lessonDate", lessonDate)
+        try {
+            val response = request("/api/pipeline/plan", "POST", payload.toString())
+            val planId = response.optString("planId").ifBlank { response.optString("id") }
+            val created = response.optBoolean("created", planId.isNotBlank())
+            val duplicate = response.optBoolean("duplicate", false)
+            PipelineActionResult(
+                id = planId,
+                created = created,
+                duplicate = duplicate,
+                unsupported = false,
+                message = response.optString("message")
+            )
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) {
+                PipelineActionResult(id = "", created = false, duplicate = false, unsupported = true, message = err.message.orEmpty())
+            } else {
+                throw err
+            }
+        }
+    }
+
+    suspend fun markLessonTaught(
+        schemeId: String,
+        day: String = "",
+        workCovered: String = "",
+        remarks: String = "Taught as planned"
+    ): PipelineActionResult = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("schemeId", schemeId)
+            .put("remarks", remarks)
+        if (day.isNotBlank()) payload.put("day", day)
+        if (workCovered.isNotBlank()) payload.put("workCovered", workCovered)
+        try {
+            val response = request("/api/pipeline/taught", "POST", payload.toString())
+            val recordId = response.optString("recordId").ifBlank { response.optString("id") }
+            val created = response.optBoolean("created", recordId.isNotBlank())
+            val duplicate = response.optBoolean("duplicate", false)
+            PipelineActionResult(
+                id = recordId,
+                created = created,
+                duplicate = duplicate,
+                unsupported = false,
+                message = response.optString("message")
+            )
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) {
+                PipelineActionResult(id = "", created = false, duplicate = false, unsupported = true, message = err.message.orEmpty())
+            } else {
+                throw err
+            }
+        }
+    }
+
+    suspend fun fetchPipelineStatus(stream: String, subjectId: String, term: String): PipelineStatus? = withContext(Dispatchers.IO) {
+        val query = "?stream=${enc(stream)}&subject=${enc(subjectId)}&term=${enc(term)}"
+        try {
+            val response = request("/api/pipeline/status$query", "GET", null)
+            PipelineStatus(
+                total = response.optInt("total", 0),
+                planned = response.optInt("planned", 0),
+                taught = response.optInt("taught", 0),
+                approved = response.optInt("approved", 0),
+                returned = response.optInt("returned", 0)
+            )
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) null else throw err
+        }
+    }
+
+    suspend fun reviewRecordOfWork(
+        recordId: String,
+        decision: String,
+        comment: String = ""
+    ): PipelineActionResult = withContext(Dispatchers.IO) {
+        val payload = JSONObject()
+            .put("recordId", recordId)
+            .put("decision", decision)
+        if (comment.isNotBlank()) payload.put("comment", comment)
+        try {
+            val response = request("/api/pipeline/review", "POST", payload.toString())
+            PipelineActionResult(
+                id = recordId,
+                created = response.optBoolean("updated", true),
+                unsupported = false,
+                message = response.optString("message")
+            )
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) {
+                PipelineActionResult(id = recordId, created = false, unsupported = true, message = err.message.orEmpty())
+            } else {
+                throw err
+            }
+        }
     }
 
     suspend fun syncLessonPlans(items: List<LessonPlanEntry>): SyncBatchOutcome =
@@ -297,6 +526,9 @@ class ElimuBackendClient(
                 .put("term", p.term)
                 .put("weekNum", p.weekNum)
                 .put("lessonNum", p.lessonNum)
+                .put("previousKnowledge", p.previousKnowledge)
+                .put("differentiation", p.differentiation)
+                .put("documentStatus", p.documentStatus)
         })
 
     suspend fun syncRecords(items: List<RecordOfWorkEntry>): SyncBatchOutcome =
@@ -321,6 +553,9 @@ class ElimuBackendClient(
                 .put("schemeId", r.schemeId)
                 .put("lessonPlanId", r.lessonPlanId)
                 .put("homework", r.homework)
+                .put("reason", r.reason)
+                .put("nextAction", r.nextAction)
+                .put("documentStatus", r.documentStatus)
         })
 
     suspend fun syncEvidence(items: List<EvidenceItem>): SyncBatchOutcome =
@@ -342,7 +577,6 @@ class ElimuBackendClient(
                 .put("feedback", ev.feedback)
                 .put("reflection", ev.reflection)
                 .put("nextStep", ev.nextStep)
-                .put("isCsl", ev.isCsl)
                 .put("date", ev.date)
         })
 
@@ -412,24 +646,86 @@ class ElimuBackendClient(
     }
 
     private fun enc(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
-    private fun parseSession(response: JSONObject, sessionToken: String, expiresAtMillis: Long) = BackendSession(
-        token = sessionToken,
-        role = response.optString("role"),
-        staffId = response.optJSONObject("staff")?.optString("id").orEmpty(),
-        userName = response.optJSONObject("staff")?.optString("name")
-            ?.takeIf { it.isNotBlank() }
-            ?: response.optJSONObject("user")?.optString("name").orEmpty(),
-        streams = response.optJSONArray("streams").toStringList(),
-        services = response.optJSONArray("services").toStringList(),
-        expiresAtMillis = expiresAtMillis,
-        mustChangeLogin = response.optJSONObject("staff")?.optBoolean("mustChangeLogin") ?: false,
-        tenantName = response.optJSONObject("tenant")?.optString("name").orEmpty()
-    )
+    private fun parseSession(response: JSONObject, sessionToken: String, expiresAtMillis: Long): BackendSession {
+        val staffObj = response.optJSONObject("staff")
+        val userObj = response.optJSONObject("user")
+        val staffId = staffObj?.optString("id")?.takeIf { it.isNotBlank() }
+            ?: userObj?.optString("id")?.takeIf { it.isNotBlank() }
+            ?: userObj?.optString("sub")?.takeIf { it.isNotBlank() }
+            ?: response.optString("staffId").orEmpty()
+        val userName = staffObj?.optString("name")?.takeIf { it.isNotBlank() }
+            ?: userObj?.optString("name")?.takeIf { it.isNotBlank() }
+            ?: response.optString("userName").orEmpty()
+        return BackendSession(
+            token = sessionToken,
+            role = response.optString("role"),
+            staffId = staffId,
+            userName = userName,
+            streams = response.optJSONArray("streams").toStringList(),
+            services = response.optJSONArray("services").toStringList(),
+            expiresAtMillis = expiresAtMillis,
+            mustChangeLogin = staffObj?.optBoolean("mustChangeLogin")
+                ?: response.optBoolean("mustChangeLogin", false),
+            tenantName = response.optJSONObject("tenant")?.optString("name").orEmpty()
+        )
+    }
+
+    private fun parseSchemeSaveResult(
+        response: JSONObject,
+        defaultStream: String,
+        defaultSubjectId: String,
+        defaultTerm: String
+    ): SchemeSaveResult {
+        val arr = response.optJSONArray("generatedRows")
+            ?: response.optJSONArray("rows")
+            ?: response.optJSONArray("entries")
+            ?: response.optJSONArray("schemes")
+            ?: response.optJSONArray("data")
+        val parsedRows = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { idx ->
+            val row = arr.optJSONObject(idx) ?: return@mapNotNull null
+            val weekNum = row.optInt("week", row.optInt("weekNum", 1)).coerceAtLeast(1)
+            val lessonNum = row.optInt("lesson", row.optInt("lessonNum", 1)).coerceAtLeast(1)
+            SchemeEntry(
+                id = row.optString("id").ifBlank { "gen_${weekNum}_${lessonNum}_$idx" },
+                className = row.optString("stream").ifBlank { defaultStream },
+                subject = row.optString("subjectId").ifBlank { defaultSubjectId },
+                week = "Week $weekNum",
+                weekNum = weekNum,
+                lesson = lessonNum.toString(),
+                strand = row.optString("strand"),
+                subStrand = row.optString("subStrand"),
+                outcomes = row.optString("outcomes"),
+                experiences = row.optString("experiences"),
+                kiq = row.optString("inquiry").ifBlank { row.optString("kiq") },
+                resources = row.optString("resources"),
+                assessment = row.optString("assessment"),
+                curriculumId = null,
+                term = row.optString("term", defaultTerm).ifBlank { defaultTerm },
+                remarks = row.optString("remarks")
+            )
+        }
+        return SchemeSaveResult(
+            created = response.optInt("created", parsedRows.size),
+            skipped = response.optInt("skipped"),
+            repaired = response.optInt("repaired"),
+            generatedRows = parsedRows
+        )
+    }
 
     private fun JSONArray?.toStringList(): List<String> =
         if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
 
     companion object {
+        private const val DEFAULT_SESSION_TTL_MILLIS = 24L * 60L * 60L * 1000L
+
+        private val sharedHttp: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .build()
+        }
+
         fun validateBaseUrl(raw: String, debugBuild: Boolean): String {
             var normalized = raw.trim().trimEnd('/')
             val uiSuffixes = listOf("/schemes", "/timetable", "/login", "/dashboard", "/marksbook")
@@ -526,7 +822,12 @@ data class SchemeCalendar(
         .put("breakWeeks", JSONArray(breakWeeks))
 }
 
-data class SchemeSaveResult(val created: Int, val skipped: Int, val repaired: Int)
+data class SchemeSaveResult(
+    val created: Int,
+    val skipped: Int,
+    val repaired: Int,
+    val generatedRows: List<SchemeEntry> = emptyList()
+)
 data class SyncBatchOutcome(
     val syncedCount: Int,
     val unsupported: Boolean,
@@ -547,3 +848,11 @@ data class SchemeDesignSelection(
         .put("lessons", lessons)
         .put("isRepair", isRepair)
 }
+
+data class PipelineActionResult(
+    val id: String,
+    val created: Boolean,
+    val duplicate: Boolean = false,
+    val unsupported: Boolean = false,
+    val message: String = ""
+)

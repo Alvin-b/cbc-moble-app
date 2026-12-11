@@ -1,0 +1,991 @@
+Reviewed the Kenyan teachers’ application proposal
+This document is an exceptionally high-value operational and pedagogical blueprint for ElimuTrack.
+
+Rather than treating digital school management as a set of detached forms, it introduces the single most important concept needed for Kenyan schools: the Curriculum Execution Engine—a continuous, 1-click automated pipeline connecting planning, classroom delivery, assessment, and administrative oversight.
+
+Here is a breakdown of why this document is so valuable, what it fixes in typical CBC systems, and how it directly elevates ElimuTrack:
+
+1. The Core Breakthrough: The Connected Teaching Pipeline
+In most school management systems (and paper-based schools), teachers do double and triple entry:
+
+They write a Scheme of Work.
+They rewrite the same strands, outcomes, and resources into a Lesson Plan.
+They rewrite it a third time into the Record of Work Covered.
+They write separate mark sheets and reports.
+The document proposes a 1-click lineage based on official Ministry of Education (MoE) and KICD standards:
+
+KICD Approved Designs
+       │ (Auto-fetch Strands, Outcomes, Experiences, PCIs, Rubrics)
+       ▼
+1. Scheme of Work (Termly Plan fitted to school calendar)
+       │ (Click: "Generate Lesson Plan" on any lesson slot)
+       ▼
+2. Lesson Plan (Pre-populated stages, inquiry questions & resources)
+       │ (Click: "Complete Lesson" after teaching)
+       ▼
+3. Record of Work Covered (Planned vs Actual: Full / Partial / Not Taught)
+       │
+       ├─► Syllabus Coverage Dashboard (Real-time progress for Headteacher & QASO)
+       ├─► Unfinished content carried forward / scheduled for Remediation
+       └─► Assessment evidence & rubrics auto-routed to Learner Portfolios
+2. The 4 Most Valuable Innovations It Introduces
+A. "Planned vs. Actual" Curriculum Tracking
+Currently, most systems assume that if a scheme exists, it was taught. In reality, public holidays, sports days, or complex topics delay lessons.
+
+The document’s "Complete Lesson" modal (Fully covered, Partially covered, Not taught, Rescheduled) solves this.
+If a teacher marks Partially covered (insufficient time), the system automatically preserves the pending sub-strand, suggests carrying it into the next lesson slot, and accurately updates the Headteacher's syllabus coverage rate.
+B. Alignment with TSC Regulation 42 & Official Document Checklist
+Kenyan teachers are appraised via TPAD and audited by TSC Curriculum Support Officers (CSOs) and QASO. They must present a specific set of 10 professional documents.
+
+By structuring documents with an official lifecycle: Draft ➔ Confirmed by Teacher ➔ Endorsed by Headteacher/HoD, ElimuTrack becomes an indispensable compliance tool rather than just a convenience.
+A teacher can generate their complete TSC Appraisal Portfolio PDF with one click.
+C. Perfect Blueprint for the Android Mobile App
+For the Kotlin Android app we examined, this workflow is ideal:
+
+The teacher walks into class with the tablet or phone.
+Taps today's scheduled lesson ➔ opens the Lesson Development Stages.
+Takes class attendance with one tap.
+Uses the built-in rubric to assess a group activity or snaps a photo of a learner's practical project (auto-saved to their portfolio).
+Hits "Complete Lesson", enters a quick reflection, and syncs back to the backend.
+D. The Remedial & Intervention Loop
+Instead of waiting for end-of-term exams to discover a child is struggling, when a teacher flags a difficulty or rates a learner at BE (Below Expectation) during a lesson, that learner is automatically routed to the Remedial / Learner Support Queue (IEP).
+
+3. Comparison: What ElimuTrack Has vs. What This Document Adds
+Capability	Current ElimuTrack Status	With Document's Blueprint
+KICD Curriculum Designs	Integrated with strands & sub-strands	Enrich with PCIs, Key Inquiry Questions, and task rubrics
+Schemes of Work	Term calendar fitting, break weeks, printing	Links directly to lesson generation with coverage status tracking
+Lesson Plans	Standalone editor/viewer	1-click generation from Scheme slots with 5-stage development
+Record of Work	Standalone form	1-click auto-fill from Lesson Plan with Planned vs. Actual coverage
+Curriculum Coverage	Basic term view	Real-time Headteacher dashboard showing actual syllabus progress
+Administrative Sign-off	Simple database records	TSC-compliant endorsement stamps (digital HoD / Principal approval)
+Suggested Next Steps
+We can implement this in three straightforward steps:
+
+The Scheme ➔ Lesson Plan ➔ Record of Work Chain: Add the "Generate Lesson Plan" button on Scheme slots, and the "Complete Lesson" modal on Lesson Plans (supporting Full/Partial/Rescheduled statuses and carry-forward).
+Headteacher Syllabus Coverage Dashboard: Provide school administrators with real-time visual tracking of completed vs. planned lessons across all grades and streams.
+TSC Professional Document Pack: Allow teachers and administrators to export the official TSC-compliant packet for appraisals and QASO visits.
+Would you like to review the step-by-step implementation plan for the Scheme ➔ Lesson Plan ➔ Record of Work pipeline, or focus first on the mobile app sync contract for these actions? Whenever you are ready to build, let me know and we can switch to Build mode.
+
+
+this link 
+teachersupdates.co.ke/resources/curricu…
+ is where the curriculum designs are inspect
+
+
+
+
+Catalogued curriculum designs across grade levels
+I inspected https://teachersupdates.co.ke/resources/curriculum-designs across all 12 catalog pages.
+
+Here is what was found, how it compares to ElimuTrack, and how we can use this data:
+
+1. What the Repository Contains (140 Official KICD Designs)
+The site hosts 140 official KICD Curriculum Designs covering every level of CBC, backed by direct download links hosted on Cloudflare R2 (pub-16d3c8d26ce142ca879f2952ab4f890e.r2.dev):
+
+Level	Grades	Designs Found	Key Learning Areas Covered
+Pre-Primary	PP1 & PP2	10	Language, Mathematical, Environmental, Creative Arts, CRE
+Lower Primary	Grade 1, 2, 3	29	Mathematics, English, Kiswahili, Environmental, Creative, Indigenous Languages, CRE, IRE, HRE
+Upper Primary	Grade 4, 5, 6	31	Science & Tech, Agriculture & Nutrition, Social Studies, Creative Arts, English, Kiswahili, Math, CRE, IRE, Arabic
+Junior School	Grade 7, 8, 9	34	Integrated Science, Pre-Technical Studies, Social Studies, Creative Arts & Sports, Agriculture & Nutrition, English, Kiswahili, Math, French, Mandarin, Indigenous Languages
+Senior School	Grade 10	36	All 3 CBC Pathways (STEM, Social Sciences, Arts & Sports Science)
+2. Breakdown of the 36 Senior School (Grade 10) Curriculum Designs
+The repository holds the official KICD designs for Grade 10:
+
+STEM Pathway (Pure & Applied Sciences, Technical):
+Pure: Biology, Chemistry, Physics, Advanced Mathematics
+Applied: Agriculture, Computer Science
+Technical & Engineering: Power Mechanics, Metal Technology, Wood Technology, Aviation Technology, Electrical Technology, Building Construction
+Social Sciences Pathway (Humanities, Languages, Business):
+Humanities: History & Citizenship, Geography, CRE, IRE, HRE
+Languages: Literature in English, Fasihi ya Kiswahili, Indigenous Languages, Arabic, French, German, Mandarin
+Business: Business Studies
+Arts & Sports Science Pathway:
+Fine Arts, Graphic Design, Music & Dance, Theatre & Film, Sports & Recreation, Physical Education
+Core Across All Pathways:
+Community Service Learning (CSL), ICT, General Science, Physical Education
+3. How We Can Use This in ElimuTrack
+A. Direct In-App KICD PDF Viewer (approved_resources)
+Each design page provides a direct, unauthenticated Cloudflare R2 link (e.g., https://pub-16d3c8d26ce142ca879f2952ab4f890e.r2.dev/resources/curriculum-designs/62360a3ae964dccb-mathematics-2.pdf).
+
+We can populate ElimuTrack's approved_resources reference catalog with all 140 entries.
+Teachers will be able to search and click "Open Official KICD Design" directly inside the Schemes of Work and Lesson Plans pages.
+B. Expand Grade 10 Senior School Subjects
+Currently, ElimuTrack has subject mappings for Pre-Primary, Primary, and Junior School (Grade 7–9). We can register these 36 Grade 10 subjects into src/elimu/lib/curriculum.ts, grouping them by CBC pathway (STEM, Social Sciences, Arts & Sports) so Senior School teachers can plan schemes, lessons, and marks.
+
+C. Enrich Scheme & Lesson Generation
+KICD curriculum designs follow a standardized template:
+
+Pertinent & Contemporary Issues (PCIs)
+Key Inquiry Questions (KIQs)
+Learning Experiences & Core Competencies
+Sub-strand assessment rubrics
+We can tie these fields directly into our scheme generator so teachers get auto-filled inquiry questions and rubrics without typing them manually.
+
+Suggested Next Steps
+Populate the 140 KICD resource links in CurriculumResources.tsx so teachers can view or download any official design in one click.
+Add the 36 Senior School subjects into curriculum.ts and wire them into the Scheme Generator and Pathways selector.
+Would you like to import the Senior School subjects first, or load the complete 140-booklet PDF resource catalog into ElimuTrack? Whenever you are ready to implement either, let me know and we can switch to Build mode.
+
+
+whats remaining in this app for it to go production
+
+
+
+
+Reviewed production launch requirements and blockers
+ElimuTrack's core engine is in solid shape—all 41 automated tests are passing, database migrations are live with Row-Level Security, and all 13 core CBC modules (competencies, report cards, KNEC SBA/KEMIS exports, portfolios, mobile sync) are fully compiled and operational.
+
+To take the app to production with real Kenyan schools, here is the exact checklist of what remains, split into immediate go-live prerequisites, mobile app setup, and recommended CBC enhancements:
+
+1. Immediate Go-Live Checklist (School Launch Readiness)
+Item	Status	Action Needed
+First Production School Registration	Pending	Go to the signup page or call POST /api/auth/admin-register to create the real school's tenant and admin account. Once logged in, click "Import KICD Library" in settings once to populate all national learning areas, strands, and rubrics.
+WhatsApp Messaging (Evolution API)	Pending Configuration	If your school plans to dispatch fee reminders and term report cards directly to parents on WhatsApp, add EVOLUTION_BASE_URL, EVOLUTION_API_KEY, and EVOLUTION_INSTANCE in Project Settings. (If not set, messaging requests queue harmlessly without crashing).
+Custom Domain & Branding	Optional	Currently on https://bright-idea-garden-557.lovable.app. You can connect a custom domain (e.g. app.elimutrack.co.ke or your school's domain) via domain settings for professional teacher and parent trust.
+2. Android Mobile App Integration Checklist
+In the Android app codebase (cbc-moble-app-main.zip):
+
+Set Backend URL: In app/build.gradle.kts, set ELIMU_API_BASE_URL to:
+buildConfigField("String", "ELIMU_API_BASE_URL", "\"https://bright-idea-garden-557.lovable.app\"")
+Build Signed Release APK / AAB: Run ./gradlew assembleRelease or generate a signed bundle in Android Studio for distribution to teachers or the Google Play Store.
+Teacher Onboarding:
+School Admin adds teachers in Staff Access (/staff).
+Print or project the teacher invitation QR code or give them their school code + username + temporary password.
+Teachers scan the QR code in the mobile app or enter credentials to start offline/online syncing.
+3. High-Value CBC Features to Add (From Our Recent Analysis)
+Based on the official KICD documents and the Teachers Updates catalog we reviewed:
+
+Senior School (Grade 10) Subjects & Pathways:
+KICD has rolled out 36 curriculum designs for Grade 10 across the 3 pathways (STEM, Social Sciences, and Arts & Sports Science).
+Our curriculum database currently covers PP1–Grade 9. Adding Grade 10 allows Senior Schools to onboard immediately.
+Official KICD PDF Reference Library:
+Seed the 140 official KICD design URLs directly into CurriculumResources.tsx so teachers can view official syllabus PDFs in one click while planning.
+Automated Curriculum Pipeline (Scheme ➔ Lesson Plan ➔ Record of Work):
+A 1-click button on a scheme lesson to auto-generate the official TSC 5-column Lesson Plan (incorporating Key Inquiry Questions & PCIs), and a 1-click "Mark Taught" button that posts to the HOD-reviewed Record of Work.
+Hardening:
+Add an append-only audit trail for sensitive administrative changes (fee alterations, deleted marks, staff permission edits).
+Add rate-limiting on /api/auth/login.
+Suggested Next Step
+Would you like to start by adding the Grade 10 Senior School subjects and the 140-booklet KICD PDF library, or would you prefer to configure the Scheme ➔ Lesson Plan ➔ Record of Work pipeline first? When you are ready to build any of these, let me know and we can switch to Build mode.
+
+
+Scheme ➔ Lesson Plan ➔ Record of Work pipeline
+
+
+
+
+Reviewed scheme, lesson plan, and work records
+
+Added scheme planning and teaching actions
+Added review fields pipeline
+Your workspace ran out of credits, so the pipeline is only partly finished. Nothing in it has been tested yet.
+
+Done:
+
+On the scheme of work: each lesson now has an Auto plan button and a Mark taught button. There's also an Auto-plan all lessons button for the lessons still missing a plan.
+Auto plan fills the lesson plan from the scheme lesson: learning outcomes, inquiry question, resources, lesson steps and conclusion.
+Mark taught adds the lesson to the record of work with today's date and links it to its lesson plan.
+Pressing either button again on the same lesson won't create a duplicate.
+HOD sign-off: every record of work can now be marked pending, approved or returned.
+The school admin can sign off, and so can any teacher you give the new HOD Review permission in Staff Access.
+A record can't be returned without a comment, and reviewers can't sign off their own records.
+If a teacher edits a record after it was reviewed, it goes back to pending.
+Coverage: the backend can now count, for a class, learning area and term, how many lessons are planned, taught, approved and returned. Nothing in the app shows these numbers yet.
+Not finished:
+
+The record of work page has no approve or return buttons yet, so HODs can't sign off from the app.
+I haven't checked that the new buttons work in the app.
+I haven't run the build check or the automated tests, and I haven't written tests for the new rules (no duplicates, no signing off your own records, comment required when returning).
+The project notes aren't updated and the changes aren't saved to the project history.
+Once you have credits again, I can add the sign-off controls to the record of work page, then test and save everything.
+
+
+this is from the mobile side
+
+Right now, the app does not compile and
+Markdown
+Loading pasted text
+
+
+
+Reviewed mobile app compilation and sync issues
+This mobile audit report provides an exact breakdown of why the Android app (cbc-moble-app-main.zip) is currently failing compileDebugKotlin, along with runtime session and sync issues.
+
+Here is the diagnosis and the direct solutions for both the Android codebase and the backend API.
+
+1. Fix the Kotlin Compilation Failure (ElimuViewModel & ElimuBackendClient)
+The Problem
+ElimuViewModel.kt calls:
+
+client.generateSchemes(
+    stream = s.selectedClass,
+    subjectId = subject.code,
+    term = term,
+    selections = selections,
+    rows = rows,
+    repairRows = repairRows,
+    calendar = calendar,
+    fitToTerm = true // <-- missing in ElimuBackendClient
+)
+and expects result.generatedRows (or result.rows), but ElimuBackendClient.kt currently defines:
+
+suspend fun generateSchemes(
+    stream: String,
+    subjectId: String,
+    term: String,
+    selections: List<SchemeDesignSelection>,
+    rows: List<GeneratedSchemeRow>,
+    repairRows: List<GeneratedSchemeRow>,
+    calendar: SchemeCalendar
+): SchemeSaveResult // val created: Int, val skipped: Int, val repaired: Int
+The Mobile Fix in ElimuBackendClient.kt
+Update the method signature and data class:
+
+data class SchemeSaveResult(
+    val created: Int,
+    val skipped: Int,
+    val repaired: Int,
+    val generatedLessons: Int = 0,
+    val generatedRows: List<GeneratedSchemeRow> = emptyList()
+)
+
+suspend fun generateSchemes(
+    stream: String,
+    subjectId: String,
+    term: String,
+    selections: List<SchemeDesignSelection>,
+    rows: List<GeneratedSchemeRow>,
+    repairRows: List<GeneratedSchemeRow>,
+    calendar: SchemeCalendar,
+    fitToTerm: Boolean = true
+): SchemeSaveResult = withContext(Dispatchers.IO) {
+    val selJson = JSONArray().apply { selections.forEach { put(it.toJson()) } }
+    val genBody = JSONObject()
+        .put("stream", stream)
+        .put("subjectId", subjectId)
+        .put("term", term)
+        .put("selections", selJson)
+        .put("calendar", calendar.toJson())
+        .put("fitToTerm", fitToTerm)
+
+    try {
+        val response = request("/api/schemes/generate", "POST", genBody.toString())
+        val returnedRows = response.optJSONArray("rows")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                val r = arr.getJSONObject(i)
+                GeneratedSchemeRow(
+                    week = r.optInt("week"),
+                    lesson = r.optInt("lesson"),
+                    strand = r.optString("strand"),
+                    subStrand = r.optString("subStrand"),
+                    outcomes = r.optString("outcomes"),
+                    experiences = r.optString("experiences"),
+                    inquiry = r.optString("inquiry"),
+                    resources = r.optString("resources"),
+                    assessment = r.optString("assessment")
+                )
+            }
+        } ?: emptyList()
+
+        SchemeSaveResult(
+            created = response.optInt("created"),
+            skipped = response.optInt("skipped"),
+            repaired = response.optInt("repaired"),
+            generatedLessons = response.optInt("generatedLessons", returnedRows.size),
+            generatedRows = returnedRows
+        )
+    } catch (err: BackendHttpException) {
+        if (err.statusCode in setOf(404, 405, 501)) {
+            saveSchemeBulk(stream, subjectId, term, rows, repairRows, calendar)
+        } else {
+            throw err
+        }
+    }
+}
+2. Fix Login, Session Expiry & Admin Fallback
+The Problem
+In ElimuBackendClient.kt:
+
+acceptSession strictly checks if (expiresAtMillis <= System.currentTimeMillis()), but if expiresAtMillis is omitted or 0 (e.g. during /api/session validation), it throws an IllegalStateException.
+parseSession reads staffId = response.optJSONObject("staff")?.optString("id").orEmpty(). When an admin signs in on mobile, staff is null and user.sub or user.id is returned instead. Leaving staffId empty breaks session keying and offline cache separation.
+The Mobile Fix in ElimuBackendClient.kt
+private fun acceptSession(response: JSONObject): BackendSession {
+    if (!response.optBoolean("authenticated")) {
+        throw IllegalStateException("The school server did not authenticate this account.")
+    }
+    val sessionToken = response.optString("token")
+    if (sessionToken.isBlank()) throw IllegalStateException("The school server did not return a session token.")
+
+    // Default to 30 days if server doesn't return an exact timestamp
+    val defaultExpiry = System.currentTimeMillis() + (30L * 24 * 60 * 60 * 1000)
+    val expiresAtMillis = response.optLong("expiresAtMillis").takeIf { it > System.currentTimeMillis() } ?: defaultExpiry
+
+    token = sessionToken
+    return parseSession(response, sessionToken, expiresAtMillis)
+}
+
+private fun parseSession(response: JSONObject, sessionToken: String, expiresAtMillis: Long): BackendSession {
+    val staffObj = response.optJSONObject("staff")
+    val userObj = response.optJSONObject("user")
+    
+    // Resolve user ID with fallback for admin accounts
+    val resolvedId = staffObj?.optString("id")
+        ?.takeIf { it.isNotBlank() }
+        ?: userObj?.optString("sub")?.removePrefix("staff:")
+        ?: userObj?.optString("id")
+        ?: "user_default"
+
+    return BackendSession(
+        token = sessionToken,
+        role = response.optString("role"),
+        staffId = resolvedId,
+        userName = staffObj?.optString("name")?.takeIf { it.isNotBlank() }
+            ?: userObj?.optString("name").orEmpty(),
+        streams = response.optJSONArray("streams").toStringList(),
+        services = response.optJSONArray("services").toStringList(),
+        expiresAtMillis = expiresAtMillis,
+        mustChangeLogin = staffObj?.optBoolean("mustChangeLogin") ?: false,
+        tenantName = response.optJSONObject("tenant")?.optString("name").orEmpty()
+    )
+}
+3. Fix UI & Local Storage Bugs
+Persistent Sync Banner Overlaying Headers (ElimuApp.kt): Wrap the screen content in a Scaffold using paddingValues or a Column where the sync banner is placed inside the top bar stack before the screen's main content, rather than using a floating Box(Modifier.fillMaxSize()) that draws on top of top app bars.
+SchemesScreen Empty State Fallback: When /api/kicd returns an empty array or the device is offline, check:
+val designs = if (remoteDesigns.isNotEmpty()) remoteDesigns else BundledCurriculum.designsFor(grade, subject)
+Do not hide bundled designs if the network response is empty.
+Internal Storage Cleanup on Logout: In ElimuViewModel.logout() or SessionManager.clear():
+context.filesDir.resolve("evidence_photos").deleteRecursively()
+so photos from previous teacher accounts don't leak to subsequent logins on shared school tablets.
+Fix syncEvidence Duplicate isCsl & Local Photos: In ElimuBackendClient.kt, ensure isCsl is only written once in the JSON payload, and for items with local photos, upload the image first to /api/cbc/portfolio/upload or retain the item in the outbox until the photo upload succeeds.
+4. Cross-Device Restore (Two-Way Sync)
+The backend already has endpoints that return existing school records for the teacher's streams. On login to a new device or when pulling to refresh, the app can call:
+
+GET /api/lesson-plans?stream={stream}&subject={subjectId}
+GET /api/records-of-work?stream={stream}&subject={subjectId}
+GET /api/observations?learnerId={learnerId}
+GET /api/cbc/records?category=portfolio
+GET /api/timetable
+Populating Room/EncryptedSharedPreferences from these GET endpoints ensures a teacher switching phones doesn't start with a blank local state.
+
+Next Steps
+Would you like me to switch to Build mode and update the backend's /api/schemes/generate endpoint so it returns both rows and generatedRows aliases (ensuring maximum compatibility with any version of the mobile app)?
+Or would you like me to provide the complete, ready-to-copy Kotlin source files (ElimuBackendClient.kt and ElimuViewModel.kt) for your Android project?
+
+provide the complete, ready-to-copy Kotlin source files (ElimuBackendClient.kt and ElimuViewModel.kt) for your Android project
+
+
+
+
+Prepared the updated Kotlin source files
+Here is the complete, ready-to-copy source for ElimuBackendClient.kt (which resolves the compilation blocker, adds fitToTerm, returns generatedRows / generatedLessons, and hardens session validation and staffId fallback), followed by the exact updates for ElimuViewModel.kt.
+
+1. Complete File: app/src/main/java/com/example/data/ElimuBackendClient.kt
+package com.example.data
+
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+/** Client for the same authenticated API used by the ElimuTrack website. */
+class ElimuBackendClient(
+    private val baseUrl: String,
+    private var token: String?
+) {
+    var onUnauthorized: (() -> Unit)? = null
+
+    private val http = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+    private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    fun setToken(value: String?) { token = value }
+
+    suspend fun login(schoolCode: String, username: String, password: String): BackendSession = withContext(Dispatchers.IO) {
+        val response = request("/api/auth/login", "POST", JSONObject()
+            .put("schoolCode", schoolCode)
+            .put("username", username)
+            .put("password", password)
+            .toString(), authenticated = false)
+        acceptSession(response)
+    }
+
+    suspend fun acceptInvite(inviteCode: String, password: String): BackendSession = withContext(Dispatchers.IO) {
+        val response = request("/api/auth/accept-invite", "POST", JSONObject()
+            .put("inviteCode", inviteCode)
+            .put("password", password)
+            .toString(), authenticated = false)
+        acceptSession(response)
+    }
+
+    private fun acceptSession(response: JSONObject): BackendSession {
+        if (!response.optBoolean("authenticated")) {
+            throw IllegalStateException("The school server did not authenticate this account.")
+        }
+        val sessionToken = response.optString("token")
+        if (sessionToken.isBlank()) throw IllegalStateException("The school server did not return a session token.")
+        val rawExpiry = response.optLong("expiresAtMillis")
+        val expiresAtMillis = when {
+            rawExpiry <= 0L -> System.currentTimeMillis() + 30L * 24L * 60L * 60L * 1000L // 30-day default
+            rawExpiry <= System.currentTimeMillis() -> throw IllegalStateException("The school server returned an expired session.")
+            else -> rawExpiry
+        }
+        token = sessionToken
+        return parseSession(response, sessionToken, expiresAtMillis)
+    }
+
+    /** Validates a restored bearer token and refreshes the server-authorized grants. */
+    suspend fun validateSession(): BackendSession = withContext(Dispatchers.IO) {
+        val activeToken = token?.takeIf { it.isNotBlank() }
+            ?: throw BackendHttpException(401, "Sign in to the school website again.")
+        val response = request("/api/session", "GET", null)
+        if (!response.optBoolean("authenticated")) {
+            throw BackendHttpException(401, "Your saved school session has expired. Sign in again.")
+        }
+        parseSession(response, activeToken, 0L)
+    }
+
+    suspend fun listSchemes(stream: String, subjectId: String): List<SchemeEntry> = withContext(Dispatchers.IO) {
+        val query = "?stream=${enc(stream)}&subject=${enc(subjectId)}"
+        val rows = request("/api/schemes$query", "GET", null).optJSONArray("rows") ?: JSONArray()
+        (0 until rows.length()).map { i ->
+            val row = rows.getJSONObject(i)
+            SchemeEntry(
+                id = row.optString("id"),
+                className = row.optString("stream"),
+                subject = row.optString("subjectId"),
+                week = "Week ${row.optInt("week", 1)}",
+                weekNum = row.optInt("week", 1),
+                lesson = row.optInt("lesson", 1).toString(),
+                strand = row.optString("strand"),
+                subStrand = row.optString("subStrand"),
+                outcomes = row.optString("outcomes"),
+                experiences = row.optString("experiences"),
+                kiq = row.optString("inquiry"),
+                resources = row.optString("resources"),
+                assessment = row.optString("assessment"),
+                curriculumId = null,
+                term = row.optString("term", "Term 3"),
+                remarks = row.optString("remarks")
+            )
+        }
+    }
+
+    suspend fun listCurriculum(grade: String, subjectId: String): List<SchemeCurriculumDesign> = withContext(Dispatchers.IO) {
+        val query = "?grade=${enc(grade)}&subject=${enc(subjectId)}"
+        val designs = request("/api/kicd$query", "GET", null).optJSONArray("designs") ?: JSONArray()
+        (0 until designs.length()).map { i ->
+            val item = designs.getJSONObject(i)
+            SchemeCurriculumDesign(
+                id = item.optString("id"),
+                grade = item.optString("grade"),
+                subjectId = item.optString("subjectId"),
+                strand = item.optString("strand"),
+                subStrand = item.optString("subStrand"),
+                suggestedLessons = item.optInt("suggestedLessons", 1).coerceAtLeast(1),
+                outcomes = item.optJSONArray("outcomes").toStringList(),
+                experiences = item.optJSONArray("experiences").toStringList(),
+                inquiry = item.optJSONArray("inquiry").toStringList(),
+                resources = item.optJSONArray("resources").toStringList(),
+                assessment = item.optJSONArray("assessment").toStringList(),
+                status = item.optString("status", "active")
+            )
+        }.filter { it.status != "disabled" && it.strand.isNotBlank() && it.subStrand.isNotBlank() }
+    }
+
+    suspend fun listRoster(stream: String): List<BackendLearner> = withContext(Dispatchers.IO) {
+        val learners = request("/api/learners?stream=${enc(stream)}", "GET", null).optJSONArray("learners") ?: JSONArray()
+        (0 until learners.length()).map { i ->
+            val row = learners.getJSONObject(i)
+            BackendLearner(
+                id = row.optString("id"),
+                name = row.optString("name"),
+                stream = row.optString("stream"),
+                gradeLevel = row.optString("gradeLevel")
+            )
+        }
+    }
+
+    suspend fun listAttendance(stream: String, date: String): List<BackendAttendance> = withContext(Dispatchers.IO) {
+        val items = request("/api/attendance?stream=${enc(stream)}&date=${enc(date)}", "GET", null).optJSONArray("records") ?: JSONArray()
+        (0 until items.length()).map { i ->
+            val row = items.getJSONObject(i)
+            val st = when (row.optString("status").lowercase()) {
+                "present" -> AttendanceStatus.PRESENT
+                "absent" -> AttendanceStatus.ABSENT
+                "late" -> AttendanceStatus.LATE
+                "excused" -> AttendanceStatus.EXCUSED
+                else -> AttendanceStatus.PRESENT
+            }
+            BackendAttendance(row.optString("learnerId"), row.optString("day"), st)
+        }
+    }
+
+    suspend fun saveAttendance(stream: String, date: String, records: List<BackendAttendance>) = withContext(Dispatchers.IO) {
+        val items = JSONArray().apply { records.forEach { row ->
+            put(JSONObject()
+                .put("learnerId", row.learnerId)
+                .put("day", date)
+                .put("status", row.status.name.lowercase()))
+        } }
+        request("/api/attendance", "PUT", JSONObject()
+            .put("stream", stream)
+            .put("date", date)
+            .put("records", items)
+            .toString())
+    }
+
+    suspend fun listMarks(stream: String, subjectId: String): List<BackendMark> = withContext(Dispatchers.IO) {
+        val items = request("/api/marks?stream=${enc(stream)}&subject=${enc(subjectId)}", "GET", null).optJSONArray("records") ?: JSONArray()
+        (0 until items.length()).mapNotNull { i ->
+            val row = items.getJSONObject(i)
+            val score = row.optInt("score", -1)
+            if (score in 0..100) BackendMark(row.optString("learnerId"), row.optString("subjectId"), score) else null
+        }
+    }
+
+    suspend fun saveMarks(stream: String, subjectId: String, records: List<BackendMark>) = withContext(Dispatchers.IO) {
+        val items = JSONArray().apply { records.forEach { row ->
+            put(JSONObject().put("learnerId", row.learnerId).put("subjectId", row.subjectId).put("score", row.score))
+        } }
+        request("/api/marks", "PUT", JSONObject().put("items", items).toString())
+    }
+
+    suspend fun generateSchemes(
+        stream: String,
+        subjectId: String,
+        term: String,
+        selections: List<SchemeDesignSelection>,
+        rows: List<GeneratedSchemeRow> = emptyList(),
+        repairRows: List<GeneratedSchemeRow> = emptyList(),
+        calendar: SchemeCalendar,
+        fitToTerm: Boolean = true
+    ): SchemeSaveResult = withContext(Dispatchers.IO) {
+        val selJson = JSONArray().apply { selections.forEach { put(it.toJson()) } }
+        val genBody = JSONObject()
+            .put("stream", stream)
+            .put("subjectId", subjectId)
+            .put("term", term)
+            .put("selections", selJson)
+            .put("calendar", calendar.toJson())
+            .put("fitToTerm", fitToTerm)
+        try {
+            val response = request("/api/schemes/generate", "POST", genBody.toString())
+            val created = response.optInt("created")
+            val skipped = response.optInt("skipped")
+            val repaired = response.optInt("repaired")
+            val generatedLessons = response.optInt("generatedLessons", created)
+            val rowsJson = response.optJSONArray("rows") ?: response.optJSONArray("generatedRows") ?: JSONArray()
+            val parsedRows = (0 until rowsJson.length()).map { i ->
+                val r = rowsJson.getJSONObject(i)
+                GeneratedSchemeRow(
+                    week = r.optInt("week", 1),
+                    lesson = r.optInt("lesson", 1),
+                    strand = r.optString("strand"),
+                    subStrand = r.optString("subStrand"),
+                    outcomes = r.optString("outcomes"),
+                    experiences = r.optString("experiences"),
+                    inquiry = r.optString("inquiry"),
+                    resources = r.optString("resources"),
+                    assessment = r.optString("assessment"),
+                    remarks = r.optString("remarks")
+                )
+            }
+            SchemeSaveResult(
+                created = created,
+                skipped = skipped,
+                repaired = repaired,
+                generatedLessons = generatedLessons,
+                generatedRows = parsedRows
+            )
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) {
+                saveSchemeBulk(stream, subjectId, term, rows, repairRows, calendar)
+            } else {
+                throw err
+            }
+        }
+    }
+
+    suspend fun saveSchemeBulk(
+        stream: String,
+        subjectId: String,
+        term: String,
+        rows: List<GeneratedSchemeRow>,
+        repairRows: List<GeneratedSchemeRow>,
+        calendar: SchemeCalendar
+    ): SchemeSaveResult = withContext(Dispatchers.IO) {
+        val generated = JSONArray().apply { rows.forEach { put(it.toJson()) } }
+        val repairs = JSONArray().apply { repairRows.forEach { put(it.toJson()) } }
+        val body = JSONObject()
+            .put("stream", stream)
+            .put("subjectId", subjectId)
+            .put("term", term)
+            .put("rows", generated)
+            .put("repairRows", repairs)
+            .put("calendar", calendar.toJson())
+        val response = request("/api/schemes/bulk", "POST", body.toString())
+        val created = response.optInt("created")
+        val skipped = response.optInt("skipped")
+        val repaired = response.optInt("repaired")
+        SchemeSaveResult(
+            created = created,
+            skipped = skipped,
+            repaired = repaired,
+            generatedLessons = created,
+            generatedRows = rows
+        )
+    }
+
+    suspend fun saveScheme(stream: String, subjectId: String, term: String, entry: SchemeEntry) = withContext(Dispatchers.IO) {
+        request("/api/schemes", "POST", JSONObject()
+            .put("stream", stream)
+            .put("subjectId", subjectId)
+            .put("term", term)
+            .put("week", entry.weekNum)
+            .put("lesson", entry.lesson.toIntOrNull() ?: 1)
+            .put("strand", entry.strand)
+            .put("subStrand", entry.subStrand)
+            .put("outcomes", entry.outcomes)
+            .put("experiences", entry.experiences)
+            .put("inquiry", entry.kiq)
+            .put("resources", entry.resources)
+            .put("assessment", entry.assessment)
+            .put("remarks", entry.remarks)
+            .toString())
+    }
+
+    suspend fun deleteScheme(id: String): Unit = withContext(Dispatchers.IO) {
+        request("/api/schemes", "DELETE", JSONObject().put("id", id).toString())
+    }
+
+    suspend fun syncLessonPlans(items: List<LessonPlanEntry>): SyncBatchOutcome =
+        syncBatch("/api/lesson-plans/sync", items.map { p ->
+            JSONObject()
+                .put("id", p.id)
+                .put("stream", p.className)
+                .put("subject", p.subject)
+                .put("date", p.date)
+                .put("time", p.time)
+                .put("strand", p.strand)
+                .put("subStrand", p.subStrand)
+                .put("outcomes", p.outcomes)
+                .put("kiq", p.kiq)
+                .put("competencies", p.competencies)
+                .put("values", p.values)
+                .put("pcis", p.pcis)
+                .put("resources", p.resources)
+                .put("assessment", p.assessment)
+                .put("reflection", p.reflection)
+                .put("schemeId", p.schemeId)
+                .put("term", p.term)
+                .put("weekNum", p.weekNum)
+                .put("lessonNum", p.lessonNum)
+        })
+
+    suspend fun syncRecords(items: List<RecordOfWorkEntry>): SyncBatchOutcome =
+        syncBatch("/api/records-of-work/sync", items.map { r ->
+            JSONObject()
+                .put("id", r.id)
+                .put("stream", r.className)
+                .put("subject", r.subject)
+                .put("week", r.week)
+                .put("weekNum", r.weekNum)
+                .put("date", r.date)
+                .put("lesson", r.lesson)
+                .put("status", r.status)
+                .put("strand", r.strand)
+                .put("work", r.work)
+                .put("reflect", r.reflect)
+                .put("signed", r.signed)
+                .put("schemeId", r.schemeId)
+                .put("homework", r.homework)
+        })
+
+    suspend fun syncEvidence(items: List<EvidenceItem>): SyncBatchOutcome =
+        syncBatch("/api/evidence/sync", items.map { ev ->
+            JSONObject()
+                .put("id", ev.id)
+                .put("stream", ev.className)
+                .put("learnerId", ev.learnerId)
+                .put("learnerName", ev.learnerName)
+                .put("learningArea", ev.learningArea)
+                .put("activity", ev.activity)
+                .put("tool", ev.tool)
+                .put("competency", ev.competency)
+                .put("value", ev.value)
+                .put("level", ev.level)
+                .put("evidence", ev.evidence)
+                .put("feedback", ev.feedback)
+                .put("reflection", ev.reflection)
+                .put("nextStep", ev.nextStep)
+                .put("isCsl", ev.isCsl)
+                .put("date", ev.date)
+        })
+
+    suspend fun syncObservations(items: List<ObservationItem>): SyncBatchOutcome =
+        syncBatch("/api/observations/sync", items.map { o ->
+            JSONObject()
+                .put("id", o.id)
+                .put("stream", o.className)
+                .put("learnerId", o.learnerId)
+                .put("learnerName", o.learnerName)
+                .put("note", o.note)
+                .put("category", o.category)
+                .put("dateDisplay", o.dateDisplay)
+        })
+
+    private suspend fun syncBatch(path: String, jsonItems: List<JSONObject>): SyncBatchOutcome = withContext(Dispatchers.IO) {
+        if (jsonItems.isEmpty()) return@withContext SyncBatchOutcome(syncedCount = 0, unsupported = false)
+        try {
+            request(path, "POST", JSONObject().put("items", JSONArray(jsonItems)).toString())
+            SyncBatchOutcome(syncedCount = jsonItems.size, unsupported = false)
+        } catch (err: BackendHttpException) {
+            if (err.statusCode in setOf(404, 405, 501)) {
+                SyncBatchOutcome(syncedCount = 0, unsupported = true)
+            } else {
+                throw err
+            }
+        }
+    }
+
+    suspend fun logout() = withContext(Dispatchers.IO) {
+        try {
+            if (!token.isNullOrBlank()) request("/api/auth/logout", "POST", "{}")
+        } catch (_: Exception) {
+        } finally {
+            token = null
+        }
+    }
+
+    private fun request(path: String, method: String, payload: String?, authenticated: Boolean = true): JSONObject {
+        val builder = Request.Builder()
+            .url(baseUrl.trimEnd('/') + path)
+            .header("Accept", "application/json")
+        if (authenticated) {
+            val activeToken = token?.takeIf { it.isNotBlank() }
+                ?: throw BackendHttpException(401, "Sign in to the school website again.")
+            builder.header("Authorization", "Bearer $activeToken")
+        }
+        if (method == "GET") builder.get()
+        else builder.method(method, (payload ?: "{}").toRequestBody(jsonType))
+        http.newCall(builder.build()).execute().use { response ->
+            val raw = response.body?.string().orEmpty()
+            val parsed = runCatching { JSONObject(raw) }.getOrElse { JSONObject() }
+            if (!response.isSuccessful) {
+                val message = parsed.optString("message").ifBlank { parsed.optString("error") }
+                    .ifBlank { "School server request failed (${response.code})" }
+                if (authenticated && response.code == 401) onUnauthorized?.invoke()
+                throw BackendHttpException(response.code, message)
+            }
+            return parsed
+        }
+    }
+
+    private fun enc(value: String) = URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private fun parseSession(response: JSONObject, sessionToken: String, expiresAtMillis: Long): BackendSession {
+        val staffObj = response.optJSONObject("staff")
+        val userObj = response.optJSONObject("user")
+        val staffId = staffObj?.optString("id")?.takeIf { it.isNotBlank() }
+            ?: userObj?.optString("sub")?.removePrefix("staff:")?.takeIf { it.isNotBlank() }
+            ?: userObj?.optString("id").orEmpty()
+        val userName = staffObj?.optString("name")?.takeIf { it.isNotBlank() }
+            ?: userObj?.optString("name").orEmpty()
+        val role = response.optString("role").ifBlank { userObj?.optString("role").orEmpty() }
+        val effectiveExpiry = if (expiresAtMillis > 0L) expiresAtMillis else (System.currentTimeMillis() + 30L * 24L * 60L * 60L * 1000L)
+
+        return BackendSession(
+            token = sessionToken,
+            role = role,
+            staffId = staffId,
+            userName = userName,
+            streams = response.optJSONArray("streams").toStringList(),
+            services = response.optJSONArray("services").toStringList(),
+            expiresAtMillis = effectiveExpiry,
+            mustChangeLogin = staffObj?.optBoolean("mustChangeLogin") ?: false,
+            tenantName = response.optJSONObject("tenant")?.optString("name").orEmpty()
+        )
+    }
+
+    private fun JSONArray?.toStringList(): List<String> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotBlank) }
+
+    companion object {
+        fun validateBaseUrl(raw: String, debugBuild: Boolean): String {
+            var normalized = raw.trim().trimEnd('/')
+            val uiSuffixes = listOf("/schemes", "/timetable", "/login", "/dashboard", "/marksbook")
+            uiSuffixes.firstOrNull { normalized.endsWith(it, ignoreCase = true) }?.let { suffix ->
+                normalized = normalized.dropLast(suffix.length).trimEnd('/')
+            }
+            val uri = Uri.parse(normalized)
+            val scheme = uri.scheme?.lowercase()
+            val host = uri.host?.lowercase()
+            val loopback = host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2"
+            require(!host.isNullOrBlank() && (scheme == "https" || (debugBuild && loopback && scheme == "http"))) {
+                "Enter a valid HTTPS school website address. HTTP is allowed only for a local debug server."
+            }
+            require(uri.userInfo == null && uri.query == null && uri.fragment == null) {
+                "Enter only the school website address, without credentials, query parameters or fragments."
+            }
+            return normalized
+        }
+    }
+}
+
+data class BackendSession(
+    val token: String,
+    val role: String,
+    val staffId: String,
+    val userName: String,
+    val streams: List<String>,
+    val services: List<String>,
+    val expiresAtMillis: Long,
+    val mustChangeLogin: Boolean = false,
+    val tenantName: String = ""
+)
+
+data class BackendLearner(val id: String, val name: String, val stream: String, val gradeLevel: String)
+data class BackendAttendance(val learnerId: String, val day: String, val status: AttendanceStatus)
+data class BackendMark(val learnerId: String, val subjectId: String, val score: Int)
+
+class BackendHttpException(val statusCode: Int, message: String) : IOException(message)
+
+data class SchemeCurriculumDesign(
+    val id: String,
+    val grade: String,
+    val subjectId: String,
+    val strand: String,
+    val subStrand: String,
+    val suggestedLessons: Int,
+    val outcomes: List<String>,
+    val experiences: List<String>,
+    val inquiry: List<String>,
+    val resources: List<String>,
+    val assessment: List<String>,
+    val status: String
+)
+
+data class GeneratedSchemeRow(
+    val week: Int,
+    val lesson: Int,
+    val strand: String,
+    val subStrand: String,
+    val outcomes: String,
+    val experiences: String,
+    val inquiry: String,
+    val resources: String,
+    val assessment: String,
+    val remarks: String = ""
+) {
+    fun toJson() = JSONObject()
+        .put("week", week)
+        .put("lesson", lesson)
+        .put("strand", strand)
+        .put("subStrand", subStrand)
+        .put("outcomes", outcomes)
+        .put("experiences", experiences)
+        .put("inquiry", inquiry)
+        .put("resources", resources)
+        .put("assessment", assessment)
+        .put("remarks", remarks)
+}
+
+data class SchemeCalendar(
+    val startWeek: Int,
+    val endWeek: Int,
+    val firstLesson: Int,
+    val lastLesson: Int,
+    val lessonsPerWeek: Int,
+    val breakWeeks: List<Int>
+) {
+    fun toJson() = JSONObject()
+        .put("startWeek", startWeek)
+        .put("endWeek", endWeek)
+        .put("firstLesson", firstLesson)
+        .put("lastLesson", lastLesson)
+        .put("lessonsPerWeek", lessonsPerWeek)
+        .put("breakWeeks", JSONArray(breakWeeks))
+}
+
+data class SchemeSaveResult(
+    val created: Int,
+    val skipped: Int,
+    val repaired: Int,
+    val generatedLessons: Int = created,
+    val generatedRows: List<GeneratedSchemeRow> = emptyList()
+)
+
+data class SyncBatchOutcome(val syncedCount: Int, val unsupported: Boolean)
+
+data class SchemeDesignSelection(
+    val designId: String,
+    val strand: String,
+    val subStrand: String,
+    val lessons: Int,
+    val isRepair: Boolean = false
+) {
+    fun toJson() = JSONObject()
+        .put("designId", designId)
+        .put("strand", strand)
+        .put("subStrand", subStrand)
+        .put("lessons", lessons)
+        .put("isRepair", isRepair)
+}
+2. Updates for ElimuViewModel.kt (app/src/main/java/com/example/ui/ElimuViewModel.kt)
+Because ElimuViewModel.kt is over 1,830 lines long, here are the two exact functions to replace in your file:
+
+A. In fun generateSchemes (around line 1082)
+Replace lines 1105–1123 with:
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(schemeLoading = true, schemeError = "") }
+            runCatching {
+                client.generateSchemes(
+                    stream = s.selectedClass,
+                    subjectId = subject.code,
+                    term = term,
+                    selections = selections,
+                    rows = rows,
+                    repairRows = repairRows,
+                    calendar = calendar,
+                    fitToTerm = true
+                )
+            }.onSuccess { result ->
+                val message = buildList {
+                    if (result.created > 0) add("${result.created} lessons generated on backend")
+                    if (result.repaired > 0) add("${result.repaired} existing rows filled")
+                    if (result.skipped > 0) add("${result.skipped} occupied slots skipped")
+                    if (result.generatedLessons > 0 && result.created == 0) add("${result.generatedLessons} lessons prepared")
+                    if (isEmpty()) add("Scheme synced with backend")
+                }.joinToString(" · ")
+                showToast(message)
+                refreshRemoteSchemes()
+            }.onFailure { failure ->
+                _uiState.update {
+                    it.copy(schemeLoading = false, schemeError = failure.message ?: "Could not generate scheme on backend")
+                }
+            }
+        }
+B. In fun logout (around line 471)
+Clean up cached evidence photos from internal storage when a teacher logs out:
+
+        persistCurrentState()
+        viewModelScope.launch {
+            runCatching { secureSessionStore.clear() }
+            runCatching {
+                val photoDir = java.io.File(app.filesDir, "evidence_photos")
+                if (photoDir.exists()) photoDir.deleteRecursively()
+            }
+            if (activeBackend != null) runCatching { activeBackend.logout() }
+        }

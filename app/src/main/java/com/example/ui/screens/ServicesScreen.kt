@@ -70,6 +70,7 @@ fun ServicesScreen(
     val allServices = listOf(
         ServiceRowItem("register", "Register", "Daily attendance", Icons.Outlined.Check, AccentRegister, "attendance"),
         ServiceRowItem("marks", "Marks", "Enter numeric or rubric scores", Icons.Outlined.Edit, AccentMarks, "marks"),
+        ServiceRowItem("pipeline", "Teaching pipeline", "Scheme \u2192 Lesson plan \u2192 Record of work", Icons.Outlined.FormatListBulleted, AccentPlans),
         ServiceRowItem("schemes", "Schemes of work", "Weekly breakdown synced to school", Icons.Outlined.FormatListBulleted, AccentSchemes, "schemes"),
         ServiceRowItem("plans", "Lesson plans", "Plan and save lessons from schemes", Icons.Outlined.Description, AccentPlans),
         ServiceRowItem("records", "Records of work", "Record covered scheme lessons", Icons.Outlined.Assignment, AccentRecords),

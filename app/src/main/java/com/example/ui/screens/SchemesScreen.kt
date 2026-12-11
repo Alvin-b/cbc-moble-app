@@ -95,6 +95,10 @@ fun SchemesScreen(
     onTermChange: (String) -> Unit,
     onConnectBackend: (String, String, String, String) -> Unit,
     onGenerateSchemes: (String, List<SchemeDesignSelection>, List<GeneratedSchemeRow>, List<GeneratedSchemeRow>, SchemeCalendar, Boolean) -> Unit,
+    onOpenPipeline: () -> Unit,
+    onAutoPlanScheme: (SchemeEntry) -> Unit,
+    onAutoPlanAll: (List<SchemeEntry>, List<com.example.data.LessonPlanEntry>) -> Unit,
+    onMarkSchemeTaught: (SchemeEntry) -> Unit,
     onPlanFromScheme: (SchemeEntry) -> Unit,
     onRecordFromScheme: (SchemeEntry) -> Unit,
     onDeleteScheme: (String) -> Unit
@@ -117,7 +121,9 @@ fun SchemesScreen(
         }
     }
     val sortSubjectId = subjects.firstOrNull { it.name == subjectName }?.code.orEmpty()
-    val usePureBackendDesigns = state.backendConnected && ("kicd" in state.teacherServices || "schemes" in state.teacherServices)
+    val usePureBackendDesigns = state.backendConnected &&
+        ("kicd" in state.teacherServices || "schemes" in state.teacherServices) &&
+        state.schemeDesigns.isNotEmpty()
     val designs = remember(state.schemeDesigns, localDesigns, sortSubjectId, usePureBackendDesigns) {
         if (usePureBackendDesigns) {
             mergeSchemeDesigns(state.schemeDesigns, emptyList(), sortSubjectId)
@@ -466,11 +472,19 @@ fun SchemesScreen(
 
         val classPlans = state.lessonPlans.filter { it.className == state.selectedClass && it.subject == subjectName }
         val classRecords = state.records.filter { it.className == state.selectedClass && it.subject == subjectName }
-        val taughtCount = saved.count { entry ->
-            classRecords.any { r ->
-                (r.schemeId == entry.id || (r.weekNum == entry.weekNum && r.lesson == entry.lesson)) &&
-                    r.status.equals("Taught", ignoreCase = true)
+        val latestRecordFor: (SchemeEntry) -> com.example.data.RecordOfWorkEntry? = { entry ->
+            classRecords.lastOrNull { r ->
+                r.schemeId == entry.id || (r.weekNum == entry.weekNum && r.lesson == entry.lesson)
             }
+        }
+        val fullyCoveredCount = saved.count { entry ->
+            latestRecordFor(entry)?.let { ElimuUtils.isFullyCoveredStatus(it.status) } == true
+        }
+        val partialCount = saved.count { entry ->
+            latestRecordFor(entry)?.let { ElimuUtils.isPartiallyCoveredStatus(it.status) } == true
+        }
+        val carryOverCount = saved.count { entry ->
+            latestRecordFor(entry)?.let { ElimuUtils.needsCarryOverStatus(it.status) } == true
         }
         val plannedCount = saved.count { entry ->
             classPlans.any { p -> p.schemeId == entry.id || (p.weekNum == entry.weekNum && p.lessonNum.toString() == entry.lesson) }
@@ -506,9 +520,41 @@ fun SchemesScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Coverage: $taughtCount of ${saved.size} taught \u2022 $plannedCount planned \u2022 Use rows below to create Lesson Plans or Records of Work.",
-                    color = if (taughtCount > 0) c.ok else c.teal,
+                    text = "Coverage: $fullyCoveredCount/${saved.size} fully covered" +
+                        (if (partialCount > 0) " \u2022 $partialCount partial" else "") +
+                        (if (carryOverCount > partialCount) " \u2022 ${carryOverCount - partialCount} rescheduled/missed" else "") +
+                        " \u2022 $plannedCount planned",
+                    color = when {
+                        carryOverCount > 0 -> c.warn
+                        fullyCoveredCount > 0 -> c.ok
+                        else -> c.teal
+                    },
                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
+                )
+                state.pipelineStatus?.takeIf { it.total > 0 }?.let { ps ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Backend pipeline: ${ps.total} lessons \u2022 ${ps.planned} planned \u2022 ${ps.taught} taught \u2022 ${ps.approved} HOD approved" +
+                            (if (ps.returned > 0) " \u2022 ${ps.returned} returned" else ""),
+                        color = if (ps.returned > 0) c.warn else c.mute,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                if (state.backendConnected && plannedCount < saved.size) {
+                    Spacer(Modifier.height(8.dp))
+                    ElimuGhostButton(
+                        text = "Auto-plan all missing (${saved.size - plannedCount})",
+                        onClick = { onAutoPlanAll(saved, classPlans) },
+                        isActive = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                ElimuGhostButton(
+                    text = "Open full teaching pipeline",
+                    onClick = onOpenPipeline,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "schemes_open_pipeline_btn"
                 )
             }
 
@@ -546,14 +592,16 @@ fun SchemesScreen(
                 rows = saved,
                 classPlans = classPlans,
                 classRecords = classRecords,
+                busySchemeId = state.pipelineBusySchemeId,
+                backendConnected = state.backendConnected,
+                onAutoPlanScheme = onAutoPlanScheme,
+                onMarkSchemeTaught = onMarkSchemeTaught,
                 onPlanFromScheme = onPlanFromScheme,
                 onRecordFromScheme = onRecordFromScheme
             )
         } else {
             saved.forEach { entry ->
-                val recMatch = classRecords.lastOrNull { r ->
-                    r.schemeId == entry.id || (r.weekNum == entry.weekNum && r.lesson == entry.lesson)
-                }
+                val recMatch = latestRecordFor(entry)
                 val planMatch = classPlans.firstOrNull { p ->
                     p.schemeId == entry.id || (p.weekNum == entry.weekNum && p.lessonNum.toString() == entry.lesson)
                 }
@@ -562,9 +610,10 @@ fun SchemesScreen(
                     planMatch != null -> "Planned"
                     else -> "Pending"
                 }
+                val needsFollowUp = recMatch != null && ElimuUtils.needsCarryOverStatus(recMatch.status)
                 ElimuAccordionCard(
                     title = "Week ${entry.weekNum} \u00B7 Lesson ${entry.lesson.ifBlank { "1" }} \u00B7 ${entry.subStrand.ifBlank { "Untitled" }}",
-                    subtitle = "Status: $statusLabel",
+                    subtitle = if (needsFollowUp) "Status: $statusLabel \u2022 Needs carry-over" else "Status: $statusLabel",
                     modifier = Modifier.padding(bottom = 8.dp)
                 ) {
                     ElimuDetailLine("Status", statusLabel)
@@ -576,9 +625,32 @@ fun SchemesScreen(
                     ElimuDetailLine("Learning resources", entry.resources)
                     ElimuDetailLine("Assessment", entry.assessment)
                     ElimuDetailLine("Remarks", entry.remarks)
+                    if (state.backendConnected) {
+                        val rowBusy = state.pipelineBusySchemeId == entry.id
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            ElimuPrimaryButton(
+                                text = if (rowBusy) "Working…" else "Auto plan",
+                                onClick = { onAutoPlanScheme(entry) },
+                                enabled = !rowBusy,
+                                modifier = Modifier.weight(1f)
+                            )
+                            ElimuGhostButton(
+                                text = if (rowBusy) "Working…" else "Mark taught",
+                                onClick = { onMarkSchemeTaught(entry) },
+                                isActive = recMatch == null,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        ElimuGhostButton("Plan lesson", { onPlanFromScheme(entry) }, modifier = Modifier.weight(1f))
-                        ElimuGhostButton("Record lesson", { onRecordFromScheme(entry) }, modifier = Modifier.weight(1f))
+                        ElimuGhostButton(
+                            text = if (needsFollowUp) "Carry over plan" else "Edit plan",
+                            onClick = { onPlanFromScheme(entry) },
+                            modifier = Modifier.weight(1f),
+                            isActive = needsFollowUp
+                        )
+                        ElimuGhostButton("Record details", { onRecordFromScheme(entry) }, modifier = Modifier.weight(1f))
                     }
                     Spacer(Modifier.height(6.dp))
                     ElimuGhostButton("Delete from backend", { onDeleteScheme(entry.id) }, modifier = Modifier.fillMaxWidth())
@@ -603,6 +675,10 @@ private fun BackendSchemeTable(
     rows: List<SchemeEntry>,
     classPlans: List<com.example.data.LessonPlanEntry>,
     classRecords: List<com.example.data.RecordOfWorkEntry>,
+    busySchemeId: String?,
+    backendConnected: Boolean,
+    onAutoPlanScheme: (SchemeEntry) -> Unit,
+    onMarkSchemeTaught: (SchemeEntry) -> Unit,
     onPlanFromScheme: (SchemeEntry) -> Unit,
     onRecordFromScheme: (SchemeEntry) -> Unit
 ) {
@@ -664,14 +740,29 @@ private fun BackendSchemeTable(
                     SchemeBodyCell(reflectionOrStatus, 130.dp)
                     Column(
                         modifier = Modifier
-                            .width(150.dp)
+                            .width(156.dp)
                             .fillMaxHeight()
                             .border(0.5.dp, c.line)
                             .padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val rowBusy = busySchemeId == entry.id
+                        if (backendConnected) {
+                            ElimuGhostButton(
+                                text = if (rowBusy) "Working…" else "Auto plan",
+                                onClick = { if (!rowBusy) onAutoPlanScheme(entry) },
+                                isActive = planMatch == null,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            ElimuGhostButton(
+                                text = if (rowBusy) "Working…" else "Mark taught",
+                                onClick = { if (!rowBusy) onMarkSchemeTaught(entry) },
+                                isActive = recMatch == null,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         ElimuGhostButton(
-                            text = "Plan lesson",
+                            text = "Edit plan",
                             onClick = { onPlanFromScheme(entry) },
                             modifier = Modifier.fillMaxWidth()
                         )

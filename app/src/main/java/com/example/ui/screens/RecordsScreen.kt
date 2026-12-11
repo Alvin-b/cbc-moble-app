@@ -16,21 +16,31 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.testTag
 import com.example.data.CurriculumData
 import com.example.data.ElimuPrintUtils
 import com.example.data.ElimuUtils
 import com.example.data.RecordFormState
+import com.example.data.RecordOfWorkEntry
 import com.example.ui.ElimuUiState
 import com.example.ui.components.DropdownOption
 import com.example.ui.components.ElimuCard
@@ -45,12 +55,15 @@ import com.example.ui.components.ElimuSectionTitle
 import com.example.ui.components.ElimuTextField
 import com.example.ui.theme.ElimuTheme
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecordsScreen(
     state: ElimuUiState,
     onSelectClass: (String) -> Unit,
     onProfileClick: () -> Unit,
     onBack: () -> Unit,
+    onOpenPipeline: () -> Unit,
+    onOpenPlans: () -> Unit,
     onOpenSchemes: () -> Unit,
     onRefreshSchemes: (String) -> Unit,
     onSelectSubject: (String) -> Unit,
@@ -58,7 +71,13 @@ fun RecordsScreen(
     onPickPlan: (String) -> Unit,
     onPickScheme: (String) -> Unit,
     onAddRecord: () -> Unit,
+    onEditRecord: (RecordOfWorkEntry) -> Unit,
+    onCancelEdit: () -> Unit,
     onSignRecord: (String) -> Unit,
+    onReviewRecord: (RecordOfWorkEntry, String, String) -> Unit,
+    onCarryOverToPlan: (RecordOfWorkEntry) -> Unit,
+    onOpenEvidence: () -> Unit,
+    onOpenSupport: () -> Unit,
     onDeleteRecord: (String) -> Unit
 ) {
     val c = ElimuTheme.colors
@@ -94,13 +113,21 @@ fun RecordsScreen(
 
     val weekOptions = (1..40).map { DropdownOption("Week $it", "Week $it") }
     val statusOptions = listOf(
-        DropdownOption("Taught", "Taught"),
-        DropdownOption("Not taught", "Not taught")
+        DropdownOption("Fully covered", "Fully covered"),
+        DropdownOption("Partially covered", "Partially covered"),
+        DropdownOption("Not taught", "Not taught"),
+        DropdownOption("Rescheduled", "Rescheduled")
     )
 
     val list = state.records
         .filter { it.className == state.selectedClass && it.subject == subj }
         .sortedWith(compareBy({ it.weekNum }, { it.date }))
+    val carryOverItems = list.filter { ElimuUtils.needsCarryOverStatus(it.status) }
+    val isHodReviewer = state.teacherServices.any {
+        it.equals("hod_review", ignoreCase = true) || it.equals("hod-review", ignoreCase = true)
+    }
+    var reviewTarget by remember { mutableStateOf<Pair<RecordOfWorkEntry, String>?>(null) }
+    var reviewComment by remember { mutableStateOf("") }
 
     Box(
         modifier = Modifier
@@ -128,6 +155,25 @@ fun RecordsScreen(
                 onBackClick = onBack,
                 classOptions = state.availableClasses()
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ElimuGhostButton(
+                    text = "Open teaching pipeline",
+                    onClick = onOpenPipeline,
+                    modifier = Modifier.weight(1f),
+                    testTag = "records_open_pipeline_btn"
+                )
+                ElimuGhostButton(
+                    text = "Lesson plans",
+                    onClick = onOpenPlans,
+                    modifier = Modifier.weight(1f),
+                    testTag = "records_open_plans_btn"
+                )
+            }
 
             ElimuDropdownField(
                 label = "Learning area",
@@ -170,6 +216,25 @@ fun RecordsScreen(
                 )
             }
 
+            if (carryOverItems.isNotEmpty()) {
+                ElimuCard(
+                    modifier = Modifier.padding(bottom = 10.dp),
+                    borderColor = c.warn.copy(alpha = 0.5f)
+                ) {
+                    Text(
+                        text = "${carryOverItems.size} lesson${if (carryOverItems.size > 1) "s" else ""} marked partial, missed, or rescheduled",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = c.warn
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Use \"Carry over to lesson plan\" below to schedule remaining outcomes into the next lesson.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.mute
+                    )
+                }
+            }
+
             if (list.isEmpty()) {
                 Text(
                     text = "No records yet for this subject.",
@@ -180,7 +245,11 @@ fun RecordsScreen(
                 list.forEach { e ->
                     val lessonBit = if (e.lesson.isNotBlank()) " \u00B7 Lesson ${e.lesson}" else ""
                     val strandBit = if (e.strand.isNotBlank()) " \u00B7 ${e.strand}" else ""
-                    ElimuCard(modifier = Modifier.padding(bottom = 8.dp)) {
+                    val needsCarryOver = ElimuUtils.needsCarryOverStatus(e.status)
+                    ElimuCard(
+                        modifier = Modifier.padding(bottom = 8.dp),
+                        borderColor = if (needsCarryOver) c.warn.copy(alpha = 0.4f) else null
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -202,12 +271,13 @@ fun RecordsScreen(
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = c.surf2
+                                    color = if (needsCarryOver) c.warn.copy(alpha = 0.16f) else c.ok.copy(alpha = 0.14f)
                                 ) {
                                     Text(
                                         text = e.status,
                                         fontSize = 12.sp,
-                                        color = c.ink,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (needsCarryOver) c.warn else c.ok,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                     )
                                 }
@@ -215,16 +285,96 @@ fun RecordsScreen(
                         }
 
                         Spacer(modifier = Modifier.height(2.dp))
+                        val reviewTag = e.reviewStatus.takeIf { it.isNotBlank() }?.let { " \u00B7 HOD: ${it.replaceFirstChar { ch -> ch.uppercase() }}" }.orEmpty()
                         Text(
-                            text = "${e.date}$strandBit",
+                            text = "${e.date} \u00B7 ${e.documentStatus}$reviewTag$strandBit",
                             style = MaterialTheme.typography.bodySmall,
-                            color = c.mute
+                            color = if (e.reviewStatus.equals("returned", ignoreCase = true)) c.bad else c.mute
                         )
 
-                        ElimuDetailLine("Work done", e.work)
-                        ElimuDetailLine("Reflection", e.reflect)
+                        val linkedPlan = matchingPlans.firstOrNull { p ->
+                            (e.lessonPlanId.isNotBlank() && p.id == e.lessonPlanId) ||
+                                (e.schemeId.isNotBlank() && p.schemeId == e.schemeId) ||
+                                (p.weekNum > 0 && p.weekNum == e.weekNum && p.lessonNum.toString() == e.lesson.trim())
+                        }
+                        val linkInfo = buildList {
+                            if (e.schemeId.isNotBlank()) add("Scheme linked")
+                            if (linkedPlan != null) add("Plan linked")
+                        }.joinToString(" \u00B7 ")
+                        if (linkInfo.isNotBlank()) {
+                            Text(
+                                text = linkInfo,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.teal
+                            )
+                        }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        ElimuDetailLine("Work covered", e.work)
+                        ElimuDetailLine("Reason", e.reason)
+                        ElimuDetailLine("Next action", e.nextAction)
+                        ElimuDetailLine("Reflection", e.reflect)
+                        if (e.reviewComment.isNotBlank()) {
+                            ElimuDetailLine("HOD comment", e.reviewComment)
+                        }
+
+                        if (needsCarryOver) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            ElimuGhostButton(
+                                text = "Carry over to lesson plan",
+                                onClick = { onCarryOverToPlan(e) },
+                                isActive = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val isReturned = e.reviewStatus.equals("returned", ignoreCase = true)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ElimuGhostButton(
+                                text = if (isReturned) "Edit & resubmit" else "Edit record",
+                                onClick = { onEditRecord(e) },
+                                isActive = isReturned,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (linkedPlan != null) {
+                                ElimuGhostButton(
+                                    text = "View plan",
+                                    onClick = onOpenPlans,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        if (isHodReviewer && state.backendConnected) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                ElimuGhostButton(
+                                    text = "HOD Approve",
+                                    onClick = {
+                                        reviewTarget = e to "approved"
+                                        reviewComment = "Verified and approved"
+                                    },
+                                    isActive = !e.reviewStatus.equals("approved", true),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ElimuGhostButton(
+                                    text = "Return",
+                                    onClick = {
+                                        reviewTarget = e to "returned"
+                                        reviewComment = ""
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -232,14 +382,14 @@ fun RecordsScreen(
                         ) {
                             if (e.signed.isNotBlank()) {
                                 Text(
-                                    text = "Signed by ${e.signed}",
+                                    text = "Confirmed by ${e.signed}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = c.mute,
+                                    color = c.ok,
                                     modifier = Modifier.weight(1f)
                                 )
                             } else {
                                 ElimuGhostButton(
-                                    text = "Sign",
+                                    text = "Confirm & sign",
                                     onClick = { onSignRecord(e.id) }
                                 )
                             }
@@ -252,7 +402,29 @@ fun RecordsScreen(
                 }
             }
 
-            ElimuSectionTitle(title = "Add a record")
+            ElimuSectionTitle(title = if (form.editingId.isNotBlank()) "Edit record of work" else "Add a record")
+
+            if (form.editingId.isNotBlank()) {
+                ElimuCard(borderColor = c.teal.copy(alpha = 0.5f), modifier = Modifier.padding(bottom = 8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Editing saved record (resubmitting resets HOD review to pending)",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.teal,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        ElimuGhostButton(
+                            text = "Cancel edit",
+                            onClick = onCancelEdit,
+                            testTag = "record_cancel_edit_btn"
+                        )
+                    }
+                }
+            }
 
             Text(
                 text = "Fill this in every school day, including days when the lesson was not taught.",
@@ -326,12 +498,64 @@ fun RecordsScreen(
                 label = "Topic"
             )
 
+            val selectedStatus = form.status.ifBlank { "Fully covered" }
             ElimuDropdownField(
-                label = "Status",
-                selectedValue = form.status.ifBlank { "Taught" },
+                label = "Coverage status",
+                selectedValue = selectedStatus,
                 options = statusOptions,
-                onSelect = { st -> onUpdateForm { f -> f.copy(status = st) } }
+                onSelect = { st -> onUpdateForm { f -> f.copy(status = st) } },
+                testTag = "record_status_dropdown"
             )
+
+            if (ElimuUtils.needsCarryOverStatus(selectedStatus)) {
+                Spacer(modifier = Modifier.height(6.dp))
+                ElimuTextField(
+                    value = form.reason,
+                    onValueChange = { v -> onUpdateForm { f -> f.copy(reason = v) } },
+                    label = "Reason for coverage status",
+                    placeholder = "e.g. Time was insufficient, learners needed reinforcement"
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 6.dp)
+                ) {
+                    listOf(
+                        "Time was insufficient",
+                        "Learners needed reinforcement",
+                        "School event / holiday"
+                    ).forEach { preset ->
+                        ElimuGhostButton(
+                            text = preset,
+                            isActive = form.reason == preset,
+                            onClick = { onUpdateForm { f -> f.copy(reason = preset) } }
+                        )
+                    }
+                }
+                ElimuTextField(
+                    value = form.nextAction,
+                    onValueChange = { v -> onUpdateForm { f -> f.copy(nextAction = v) } },
+                    label = "Next / follow-up action",
+                    placeholder = "e.g. Continue remaining activity in next lesson"
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(top = 6.dp)
+                ) {
+                    listOf(
+                        "Continue remaining activity in next lesson",
+                        "Schedule remedial practice",
+                        "Teach in next available period"
+                    ).forEach { action ->
+                        ElimuGhostButton(
+                            text = action,
+                            isActive = form.nextAction == action,
+                            onClick = { onUpdateForm { f -> f.copy(nextAction = action) } }
+                        )
+                    }
+                }
+            }
 
             ElimuTextField(
                 value = form.strand,
@@ -342,7 +566,7 @@ fun RecordsScreen(
             ElimuTextField(
                 value = form.work,
                 onValueChange = { v -> onUpdateForm { f -> f.copy(work = v) } },
-                label = "Work done",
+                label = "Content actually covered",
                 placeholder = "What you and the learners covered",
                 singleLine = false,
                 minLines = 3
@@ -352,7 +576,7 @@ fun RecordsScreen(
                 value = form.reflect,
                 onValueChange = { v -> onUpdateForm { f -> f.copy(reflect = v) } },
                 label = "Reflection",
-                placeholder = "What went well, what to revisit, or why it was not taught",
+                placeholder = "What went well, learners needing support, or observations",
                 singleLine = false,
                 minLines = 3
             )
@@ -386,13 +610,84 @@ fun RecordsScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             ElimuPrimaryButton(
-                text = "Save record",
+                text = if (form.editingId.isNotBlank()) "Update record of work" else "Save record of work",
                 onClick = onAddRecord,
                 modifier = Modifier.fillMaxWidth(),
                 testTag = "save_record_button"
             )
 
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ElimuGhostButton(
+                    text = "Log learner evidence",
+                    onClick = onOpenEvidence,
+                    modifier = Modifier.weight(1f),
+                    testTag = "records_open_evidence_btn"
+                )
+                ElimuGhostButton(
+                    text = "Learner support (AE/BE)",
+                    onClick = onOpenSupport,
+                    modifier = Modifier.weight(1f),
+                    testTag = "records_open_support_btn"
+                )
+            }
+
             Spacer(modifier = Modifier.height(18.dp))
         }
+    }
+
+    reviewTarget?.let { (rec, decision) ->
+        val isReturning = decision == "returned"
+        AlertDialog(
+            onDismissRequest = { reviewTarget = null },
+            containerColor = c.surf,
+            title = {
+                Text(
+                    text = if (isReturning) "Return record for revision" else "Approve record of work",
+                    color = c.ink,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "${rec.week}${if (rec.lesson.isNotBlank()) " \u00B7 L${rec.lesson}" else ""} \u00B7 ${rec.subStrand.ifBlank { rec.topic }}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.mute
+                    )
+                    ElimuTextField(
+                        value = reviewComment,
+                        onValueChange = { reviewComment = it },
+                        label = if (isReturning) "Reason / correction needed (required)" else "HOD comment (optional)",
+                        placeholder = if (isReturning) "Explain what needs correction" else "Optional note",
+                        singleLine = false,
+                        minLines = 2
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (isReturning && reviewComment.isBlank()) return@TextButton
+                        onReviewRecord(rec, decision, reviewComment)
+                        reviewTarget = null
+                    }
+                ) {
+                    Text(
+                        text = if (isReturning) "Return record" else "Approve",
+                        color = if (isReturning) c.warn else c.ok,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { reviewTarget = null }) {
+                    Text("Cancel", color = c.mute)
+                }
+            }
+        )
     }
 }

@@ -149,7 +149,18 @@ data class LessonPlanEntry(
     val term: String = "Term 3",
     val weekNum: Int = 0,
     val lessonNum: Int = 0,
-    val syncStatus: String = "local"
+    val syncStatus: String = "local",
+    val previousKnowledge: String = "",
+    val differentiation: String = "",
+    val documentStatus: String = "Draft"
+)
+
+data class PipelineStatus(
+    val total: Int = 0,
+    val planned: Int = 0,
+    val taught: Int = 0,
+    val approved: Int = 0,
+    val returned: Int = 0
 )
 
 data class RecordOfWorkEntry(
@@ -172,7 +183,12 @@ data class RecordOfWorkEntry(
     val classSize: String = "",
     val absences: String = "",
     val homework: String = "",
-    val syncStatus: String = "local"
+    val syncStatus: String = "local",
+    val reason: String = "",
+    val nextAction: String = "",
+    val documentStatus: String = "Draft",
+    val reviewStatus: String = "",
+    val reviewComment: String = ""
 )
 
 data class SchemeFormState(
@@ -216,7 +232,11 @@ data class PlanFormState(
     val schemeId: String = "",
     val term: String = "Term 3",
     val weekNum: Int = 0,
-    val lessonNum: Int = 0
+    val lessonNum: Int = 0,
+    val previousKnowledge: String = "",
+    val differentiation: String = "",
+    val documentStatus: String = "Draft",
+    val editingId: String = ""
 )
 
 data class RecordFormState(
@@ -226,7 +246,7 @@ data class RecordFormState(
     val weekNum: Int = 0,
     val date: String = "",
     val lesson: String = "",
-    val status: String = "Taught",
+    val status: String = "Fully covered",
     val strand: String = "",
     val work: String = "",
     val reflect: String = "",
@@ -236,11 +256,81 @@ data class RecordFormState(
     val subStrand: String = "",
     val classSize: String = "",
     val absences: String = "",
-    val homework: String = ""
+    val homework: String = "",
+    val reason: String = "",
+    val nextAction: String = "",
+    val documentStatus: String = "Draft",
+    val editingId: String = ""
+)
+
+enum class PipelineStage {
+    NOT_PLANNED,
+    PLANNED,
+    NEEDS_FOLLOW_UP,
+    TAUGHT,
+    RETURNED,
+    APPROVED
+}
+
+data class PipelineLessonItem(
+    val scheme: SchemeEntry,
+    val lessonPlan: LessonPlanEntry?,
+    val record: RecordOfWorkEntry?,
+    val stage: PipelineStage
 )
 
 object ElimuUtils {
     private val kenyaLocale = Locale("en", "KE")
+
+    fun isFullyCoveredStatus(status: String): Boolean =
+        status.equals("Fully covered", ignoreCase = true) || status.equals("Taught", ignoreCase = true)
+
+    fun isPartiallyCoveredStatus(status: String): Boolean =
+        status.equals("Partially covered", ignoreCase = true)
+
+    fun needsCarryOverStatus(status: String): Boolean =
+        status.equals("Partially covered", ignoreCase = true) ||
+            status.equals("Not taught", ignoreCase = true) ||
+            status.equals("Rescheduled", ignoreCase = true)
+
+    fun buildPipelineItems(
+        schemes: List<SchemeEntry>,
+        plans: List<LessonPlanEntry>,
+        records: List<RecordOfWorkEntry>
+    ): List<PipelineLessonItem> = schemes
+        .sortedWith(compareBy({ it.weekNum }, { it.lesson.toIntOrNull() ?: 1 }))
+        .map { scheme ->
+            val matchedPlan = plans.lastOrNull { p ->
+                (p.schemeId.isNotBlank() && p.schemeId == scheme.id) ||
+                    (p.className == scheme.className &&
+                        p.subject == scheme.subject &&
+                        p.weekNum > 0 &&
+                        p.weekNum == scheme.weekNum &&
+                        p.lessonNum.toString() == scheme.lesson.trim())
+            }
+            val matchedRecord = records.lastOrNull { r ->
+                (r.schemeId.isNotBlank() && r.schemeId == scheme.id) ||
+                    (matchedPlan != null && r.lessonPlanId.isNotBlank() && r.lessonPlanId == matchedPlan.id) ||
+                    (r.className == scheme.className &&
+                        r.subject == scheme.subject &&
+                        r.weekNum == scheme.weekNum &&
+                        r.lesson.trim() == scheme.lesson.trim())
+            }
+            val stage = when {
+                matchedRecord?.reviewStatus.equals("returned", ignoreCase = true) -> PipelineStage.RETURNED
+                matchedRecord?.reviewStatus.equals("approved", ignoreCase = true) -> PipelineStage.APPROVED
+                matchedRecord != null && needsCarryOverStatus(matchedRecord.status) -> PipelineStage.NEEDS_FOLLOW_UP
+                matchedRecord != null -> PipelineStage.TAUGHT
+                matchedPlan != null -> PipelineStage.PLANNED
+                else -> PipelineStage.NOT_PLANNED
+            }
+            PipelineLessonItem(
+                scheme = scheme,
+                lessonPlan = matchedPlan,
+                record = matchedRecord,
+                stage = stage
+            )
+        }
 
     fun initials(name: String): String {
         return name.trim()

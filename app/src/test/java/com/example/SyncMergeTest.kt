@@ -1,9 +1,13 @@
 package com.example
 
 import com.example.data.AttendanceStatus
+import com.example.data.LessonPlanEntry
+import com.example.data.RecordOfWorkEntry
 import com.example.data.SyncOutboxItem
 import com.example.ui.mergeServerAttendance
+import com.example.ui.mergeServerLessonPlans
 import com.example.ui.mergeServerMarks
+import com.example.ui.mergeServerRecords
 import com.example.ui.reconcileAttendanceOutbox
 import com.example.ui.reconcileMarksOutbox
 import com.example.ui.transitionOutboxSnapshot
@@ -94,5 +98,46 @@ class SyncMergeTest {
             listOf(outbox[1].copy(status = "failed", error = "The latest school-server read-back did not confirm this value. Review and retry if appropriate.")),
             reconcileMarksOutbox(mapOf("class|confirmed|math" to 75, "class|mismatch|math" to 72), outbox),
         )
+    }
+
+    @Test
+    fun lessonPlanMergePreservesLocalUnsyncedAndOtherSubjects() {
+        val otherSubjectPlan = LessonPlanEntry(
+            id = "lp-sci", className = "Grade 7 Eta", subject = "Integrated Science",
+            date = "2026-10-12", time = "", boys = "", girls = "", strand = "Matter",
+            subStrand = "States", outcomes = "", kiq = "", competencies = "", values = "",
+            pcis = "", resources = "", organisation = "", introduction = "", development = "",
+            conclusion = "", summary = "", extendedActivities = "", assessment = "", reflection = "",
+            syncStatus = "synced"
+        )
+        val localDraft = otherSubjectPlan.copy(id = "lp-local", subject = "Mathematics", syncStatus = "local")
+        val oldSynced = otherSubjectPlan.copy(id = "lp-srv", subject = "Mathematics", subStrand = "Old", syncStatus = "synced")
+        val remote = listOf(
+            otherSubjectPlan.copy(id = "lp-local", subject = "Mathematics", subStrand = "Server overwrite", syncStatus = "synced"),
+            otherSubjectPlan.copy(id = "lp-srv", subject = "Mathematics", subStrand = "New", syncStatus = "synced"),
+            otherSubjectPlan.copy(id = "lp-new", subject = "Mathematics", subStrand = "Backend Auto", syncStatus = "synced")
+        )
+
+        val merged = mergeServerLessonPlans("Grade 7 Eta", "Mathematics", remote, listOf(otherSubjectPlan, localDraft, oldSynced))
+        assertEquals(listOf("lp-sci", "lp-local", "lp-srv", "lp-new"), merged.map { it.id })
+        assertEquals("local", merged.first { it.id == "lp-local" }.syncStatus)
+        assertEquals("New", merged.first { it.id == "lp-srv" }.subStrand)
+    }
+
+    @Test
+    fun recordsMergePreservesLocalUnsyncedAndUpdatesRemoteReviewStatus() {
+        val base = RecordOfWorkEntry(
+            id = "r1", className = "Grade 7 Eta", subject = "Mathematics",
+            week = "Week 1", weekNum = 1, date = "2026-10-12", lesson = "1",
+            status = "Fully covered", strand = "Numbers", work = "Whole numbers",
+            reflect = "", signed = "", syncStatus = "synced"
+        )
+        val localUnsynced = base.copy(id = "r-local", syncStatus = "local")
+        val remote = listOf(base.copy(reviewStatus = "returned", reviewComment = "Add reflection"))
+
+        val merged = mergeServerRecords("Grade 7 Eta", "Mathematics", remote, listOf(base, localUnsynced))
+        assertEquals(listOf("r-local", "r1"), merged.map { it.id })
+        assertEquals("returned", merged.first { it.id == "r1" }.reviewStatus)
+        assertEquals("Add reflection", merged.first { it.id == "r1" }.reviewComment)
     }
 }
